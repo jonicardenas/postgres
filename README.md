@@ -9,17 +9,21 @@ Jonathan David Borrero Viveros  2520360
 ## Qué hay en el repositorio
 
 ```
-docker-compose.yml          PostgreSQL 16 y pgAdmin
-.env.example                variables de entorno (se puede copiar a .env, pero no es obligatorio)
-init/01_esquema.sql         esquema `biblioteca` normalizado (3FN / FNBC) y vistas de verificación
-scripts/carga-libros.sql    carga y validación de libros y ejemplares
-scripts/carga-lectores.sql  carga y validación de lectores
-scripts/datos-prueba.sql    31 préstamos y 14 devoluciones de prueba (S16 / S20)
-scripts/reportes.sql        los 4 reportes del proyecto sobre `biblioteca` (S16 / S20)
-scripts/normalizacion.sql   migración y verificación del esquema para el Hito 3 (S20)
-scripts/datos/              CSV semilla, CSV con errores y nuestros CSV propios
-S20/documento_s20.md        documento de normalización del Hito 3 (antes y después)
-assets/                     evidencias y salidas de verificación de los reportes
+docker-compose.yml              PostgreSQL 16 y pgAdmin
+.env.example                    variables de entorno (se puede copiar a .env, pero no es obligatorio)
+init/01_esquema.sql             esquema `biblioteca` normalizado (3FN / FNBC) y vistas de verificación
+init/02_programacion.sql        funciones, procedimientos y triggers del esquema `biblioteca` (Hito 4)
+scripts/carga-libros.sql        carga y validación de libros y ejemplares
+scripts/carga-lectores.sql      carga y validación de lectores
+scripts/datos-prueba.sql        31 préstamos y 14 devoluciones de prueba (S16 / S20)
+scripts/reportes.sql            los 4 reportes del proyecto sobre `biblioteca` (S16 / S20)
+scripts/normalizacion.sql       migración y verificación del esquema para el Hito 3 (S20)
+scripts/programacion.sql        funciones, procedimientos y triggers para el Hito 4 (S22)
+scripts/pruebas-programacion.sql batería de pruebas de procedimientos y triggers (S22)
+scripts/datos/                  CSV semilla, CSV con errores y nuestros CSV propios
+S20/documento_s20.md            documento de normalización del Hito 3 (antes y después)
+s22/documento_s22Hito4.md       documento de selección y diseño de procedimientos y triggers (Hito 4)
+assets/                         evidencias y salidas de verificación de los reportes y del Hito 4
 ```
 
 ## Cómo levantar el contenedor
@@ -299,4 +303,41 @@ docker compose exec postgres psql -U curso -d curso -f /scripts/normalizacion.sq
 
 # 3. Correr los 4 reportes de S16 sobre el esquema normalizado
 docker compose exec postgres psql -U curso -d curso -f /scripts/reportes.sql
+```
+
+## Lógica en la base de datos (Hito 4 — S22)
+
+La justificación detallada de cada mecanismo está en `s22/documento_s22Hito4.md`. En la tabla siguiente resumimos las funciones, procedimientos y triggers creados en `scripts/programacion.sql` (y en `init/02_programacion.sql` para cuando la base se levanta desde cero):
+
+| Objeto | Tipo | Tabla y evento (para triggers) | Regla que implementa |
+|---|---|---|---|
+| `en_mora(p_id_usuario)` | Función (`SQL STABLE`) | — | Devuelve `true` si el usuario tiene al menos un préstamo abierto cuya `fecha_vencimiento < CURRENT_DATE` y sin registro en `devolucion`. |
+| `registrar_prestamo(p_id_usuario, p_id_libro, p_fecha_vencimiento)` | Procedimiento (`PL/pgSQL`) | — | Verifica que el usuario exista, esté `activo` y no esté en mora (`en_mora`), que el libro exista y tenga `ejemplares_disponibles > 0`, y que la fecha de vencimiento sea `>= CURRENT_DATE` (por defecto `CURRENT_DATE + 14`), e inserta el préstamo. |
+| `registrar_devolucion(p_id_prestamo, p_id_ejemplar, p_estado_devolucion)` | Procedimiento (`PL/pgSQL`) | — | Verifica que el préstamo exista y no tenga devolución previa, valida que el ejemplar pertenezca al libro (o toma uno del libro si se omite), calcula `'a_tiempo'` o `'tardia'` frente a `fecha_vencimiento` (o marca el ejemplar como `'danado'` si se indica) e inserta la devolución. |
+| `validar_prestamo()` / `trg_prestamo_validar` | Trigger `BEFORE` por fila | `prestamo` (`BEFORE INSERT OR UPDATE OF "FK_id_usuario", "FK_id_libro"`) | Impide que un `INSERT` o `UPDATE` directo cree préstamos para usuarios inactivos o en mora, o para libros sin ejemplares disponibles; si `fecha_vencimiento` viene en `NULL`, asigna `fecha_prestamo + 14`. |
+| `fn_recalcular_disponibles(p_id_libro)` / `fn_trg_recalcular_disponibles()` | Funciones de soporte y trigger | — | Recalcula `libro.ejemplares_disponibles` con la fórmula del Hito 3 (copias en `ejemplares` menos préstamos sin devolución). |
+| `trg_01_disponibles_ejemplares` | Trigger `AFTER` por fila | `ejemplares` (`AFTER INSERT OR UPDATE OF "FK_id_libro" OR DELETE`) | Recalcula `libro.ejemplares_disponibles` cuando se insertan, cambian de libro o eliminan ejemplares físicos. |
+| `trg_02_disponibles_prestamo` | Trigger `AFTER` por fila | `prestamo` (`AFTER INSERT OR UPDATE OF "FK_id_libro" OR DELETE`) | Recalcula `libro.ejemplares_disponibles` cuando se registra, cambia de libro o elimina un préstamo. |
+| `trg_03_disponibles_devolucion` | Trigger `AFTER` por fila | `devolucion` (`AFTER INSERT OR UPDATE OF "FK_id_prestamo" OR DELETE`) | Recalcula `libro.ejemplares_disponibles` cuando se registra, modifica o elimina una devolución. |
+| `fn_actualizar_estado_prestamo(p_id_prestamo)` / `fn_trg_sincronizar_estado()` | Funciones de soporte y trigger | — | Sincroniza `prestamo.estado_prestamo` (`'devuelto'`, `'vencido'` o `'activo'`) según la existencia de devolución y `fecha_vencimiento`. |
+| `trg_estado_prestamo_insert` | Trigger `AFTER` por fila | `prestamo` (`AFTER INSERT`) | Calcula `estado_prestamo` al insertar un préstamo. |
+| `trg_estado_prestamo_vencimiento` | Trigger `AFTER` por fila | `prestamo` (`AFTER UPDATE OF "fecha_vencimiento"`) | Recalcula `estado_prestamo` cuando se actualiza la fecha de vencimiento. |
+| `trg_estado_prestamo_devolucion` | Trigger `AFTER` por fila | `devolucion` (`AFTER INSERT OR UPDATE OF "FK_id_prestamo" OR DELETE`) | Actualiza `estado_prestamo` a `'devuelto'` al registrar una devolución (o lo recalcula si se modifica o elimina). |
+
+> **Nota sobre el límite de préstamos y el paso del tiempo:** no se restringe a 3 el número de préstamos abiertos por lector porque en `scripts/datos-prueba.sql` el usuario 3 tiene 9 préstamos abiertos para probar el empate en el límite del top 20 (S16). Asimismo, como un trigger no se dispara solo por el paso del tiempo (S21, sección 6.5), los reportes de mora de `scripts/reportes.sql` siguen consultando `fecha_vencimiento < CURRENT_DATE` y el estado guardado se verifica con `v_descuadre_estado_prestamo`.
+
+### Cómo probar la programación y los archivos de `init/`
+
+```bash
+# 1. Probar que 01_esquema.sql y 02_programacion.sql corren limpios en una base vacía aparte
+docker compose exec postgres psql -U curso -d curso -c "CREATE DATABASE prueba_init;"
+docker compose exec postgres psql -U curso -d prueba_init -f /docker-entrypoint-initdb.d/01_esquema.sql
+docker compose exec postgres psql -U curso -d prueba_init -f /docker-entrypoint-initdb.d/02_programacion.sql
+docker compose exec postgres psql -U curso -d curso -c "DROP DATABASE prueba_init;"
+
+# 2. Crear/actualizar las funciones, procedimientos y triggers en la base curso
+docker compose exec postgres psql -U curso -d curso -f /scripts/programacion.sql
+
+# 3. Correr la batería de pruebas (casos válidos, casos que deben fallar y vistas de descuadre)
+docker compose exec postgres psql -U curso -d curso -f /scripts/pruebas-programacion.sql
 ```
