@@ -1,4 +1,4 @@
-# Proyecto
+﻿# Proyecto
 
 Nombres:
 Jhon Esteban Acosta Gutierrez 25183888
@@ -159,7 +159,7 @@ Salidas de `psql` de las cargas, corridas sobre una base recién creada y en el 
 ### Carga 1: libros_semilla.csv (limpio)
 
 ```
- cargadas | rechazadas 
+ cargadas | rechazadas
 ----------+------------
        32 |          0
 (1 row)
@@ -168,11 +168,11 @@ Salidas de `psql` de las cargas, corridas sobre una base recién creada y en el 
 ### Carga 2: libros_semilla_con_errores.csv
 
 ```
- cargadas | rechazadas 
+ cargadas | rechazadas
 ----------+------------
         0 |          8
 (1 row)
- linea |              motivo              |                                          contenido                                          
+ linea |              motivo              |                                          contenido
 -------+----------------------------------+---------------------------------------------------------------------------------------------
      2 | isbn ya existe en el catálogo    | 9780000000001,Cien años de soledad (edición duplicada),Gabriel García Márquez,Novela,1967,2
      3 | título vacío                     | 9780000000033,,Julio Cortázar,Novela,1963,3
@@ -188,7 +188,7 @@ Salidas de `psql` de las cargas, corridas sobre una base recién creada y en el 
 ### Carga 3: lectores_semilla.csv (limpio)
 
 ```
- cargadas | rechazadas 
+ cargadas | rechazadas
 ----------+------------
        20 |          0
 (1 row)
@@ -197,11 +197,11 @@ Salidas de `psql` de las cargas, corridas sobre una base recién creada y en el 
 ### Carga 4: lectores_semilla_con_errores.csv
 
 ```
- cargadas | rechazadas 
+ cargadas | rechazadas
 ----------+------------
         0 |          6
 (1 row)
- linea |                   motivo                    |                                         contenido                                         
+ linea |                   motivo                    |                                         contenido
 -------+---------------------------------------------+-------------------------------------------------------------------------------------------
      2 | documento ya existe                         | 1000000001,Mariana,Gómez Rojas (duplicado),mariana.gomez@correo-ejemplo.edu.co,3001000001
      3 | correo vacío                                | 1000000021,Carlos,Peña Londoño,,3001000021
@@ -215,11 +215,11 @@ Salidas de `psql` de las cargas, corridas sobre una base recién creada y en el 
 ### Carga 5: libros_propio.txt (CSV propio)
 
 ```
- cargadas | rechazadas 
+ cargadas | rechazadas
 ----------+------------
         5 |          3
 (1 row)
- linea |           motivo            |                                                contenido                                                
+ linea |           motivo            |                                                contenido
 -------+-----------------------------+---------------------------------------------------------------------------------------------------------
      7 | isbn repetido en el archivo | 9789580400011,El amor en los tiempos del cólera (Duplicado en CSV),Gabriel García Márquez,Novela,1985,2
      8 | año fuera de rango          | 9789580400066,Libro del Futuro,Autor Viajero,Ciencia Ficción,2150,1
@@ -230,11 +230,11 @@ Salidas de `psql` de las cargas, corridas sobre una base recién creada y en el 
 ### Carga 6: lectores_propio.txt (CSV propio)
 
 ```
- cargadas | rechazadas 
+ cargadas | rechazadas
 ----------+------------
         5 |          3
 (1 row)
- linea |                    motivo                    |                                contenido                                
+ linea |                    motivo                    |                                contenido
 -------+----------------------------------------------+-------------------------------------------------------------------------
      7 | documento repetido en el archivo             | 1010101010,Carlos Duplicado,Pérez,carlos.duplicado@email.com,3001234567
      8 | correo repetido en el archivo                | 3030303031,Correo Repetido,Prueba,CARLOS.PEREZ@EMAIL.COM,3001234567
@@ -341,3 +341,102 @@ docker compose exec postgres psql -U curso -d curso -f /scripts/programacion.sql
 # 3. Correr la batería de pruebas (casos válidos, casos que deben fallar y vistas de descuadre)
 docker compose exec postgres psql -U curso -d curso -f /scripts/pruebas-programacion.sql
 ```
+## S25: roles, permisos, Node.js y respaldos
+
+El laboratorio S25 utiliza el esquema independiente `salas`, basado en las
+reservas de espacios de estudio. No reemplaza el esquema `biblioteca` ni el
+esquema `reservas` de S22.
+
+### Archivos
+
+- `scripts/S25-salas.sql`: esquema, datos, funciones, procedimientos, triggers y vistas.
+- `scripts/S25-roles.sql`: creación idempotente de roles y asignación de permisos.
+- `scripts/S25-pruebas.sql`: pruebas de permisos y comportamiento de los roles.
+- `node/proyecto/probar-roles.js`: pruebas de conexión desde Node.js con tres perfiles.
+- `respaldos/`: respaldos locales, excluidos del repositorio.
+
+### Orden de ejecución
+
+Desde la raíz del proyecto, ejecutar los scripts en este orden:
+
+1. `scripts/S25-salas.sql`: crea el esquema y sus objetos.
+2. `scripts/S25-roles.sql`: crea los roles y asigna los permisos.
+3. `scripts/S25-pruebas.sql`: comprueba permisos y triggers.
+4. Ejecutar las pruebas de Node.js.
+
+**Advertencia:** `S25-salas.sql` elimina y recrea el esquema `salas` mediante `DROP SCHEMA ... CASCADE`. No volver a ejecutarlo si se desea conservar su información.
+
+Comandos SQL:
+
+```bash
+docker compose exec -T postgres psql -U curso -d curso -v ON_ERROR_STOP=1 -P pager=off -f /scripts/S25-salas.sql
+docker compose exec -T postgres psql -U curso -d curso -v ON_ERROR_STOP=1 -P pager=off -f /scripts/S25-roles.sql
+docker compose exec -T postgres psql -U curso -d curso -v ON_ERROR_STOP=1 -P pager=off -f /scripts/S25-pruebas.sql
+```
+
+### Roles
+
+- `s25_estudiante`: consulta la agenda y gestiona reservas mediante procedimientos.
+- `s25_coordinacion`: administra salas y recursos, y actualiza estados de reservas con permisos limitados.
+- `s25_auditor`: consulta la vista agregada `uso_salas`.
+- `s25_monitores`: rol grupal sin inicio de sesión, heredado por `s25_juan` y `s25_sofia`.
+
+Las contraseñas creadas para el laboratorio son contraseñas de desarrollo.
+No deben reutilizarse en producción.
+
+### Ejecutar las pruebas de Node.js
+
+El programa `node/proyecto/probar-roles.js` se conecta explícitamente con
+las credenciales de cada perfil. No utiliza el superusuario `curso` para
+las conexiones de prueba.
+
+```bash
+docker compose exec node node probar-roles.js
+```
+
+Las operaciones se ejecutan dentro de transacciones y se revierten para
+evitar dejar cambios de prueba.
+
+### Respaldo y restauración del esquema salas
+
+Crear un respaldo en formato personalizado:
+
+```bash
+docker compose exec -T postgres pg_dump -U curso -d curso -n salas -Fc -f /tmp/salas_s25.dump
+docker compose cp postgres:/tmp/salas_s25.dump ./respaldos/salas_s25.dump
+```
+
+Inspeccionar el contenido:
+
+```bash
+docker compose exec -T postgres pg_restore -l /tmp/salas_s25.dump
+```
+
+Restaurar en una base temporal previamente creada:
+
+```bash
+docker compose exec -T postgres pg_restore -U curso -d copia --exit-on-error /tmp/salas_s25.dump
+```
+
+Verificar los conteos de las tablas:
+
+```sql
+SELECT 'sala' AS tabla, COUNT(*) AS registros FROM salas.sala
+UNION ALL
+SELECT 'sala_recurso', COUNT(*) FROM salas.sala_recurso
+UNION ALL
+SELECT 'estudiante', COUNT(*) FROM salas.estudiante
+UNION ALL
+SELECT 'reserva', COUNT(*) FROM salas.reserva;
+```
+
+El respaldo del esquema conserva sus objetos, datos y ACL, pero no crea
+los roles globales del servidor. Para conservarlos por separado:
+
+```bash
+docker compose exec -T postgres pg_dumpall -U curso --roles-only -f /tmp/roles_s25.sql
+docker compose cp postgres:/tmp/roles_s25.sql ./respaldos/roles_s25.sql
+```
+
+Los archivos de respaldo pueden contener información sensible y no deben
+subirse al repositorio.

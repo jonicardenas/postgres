@@ -65,5 +65,30 @@ services:
       postgres:
         condition: service_healthy
 
+
+  node:
+    image: node:26-alpine
+    restart: unless-stopped
+    working_dir: /usr/src/app
+    environment:
+      PORT: ${NODE_PORT:-3000}
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB:-curso}
+    ports:
+      - "${NODE_PORT:-3000}:3000"
+    volumes:
+      - ./node/proyecto:/usr/src/app
+      - node_modules:/usr/src/app/node_modules
+      - ./node/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
+    entrypoint: ["sh", "/usr/local/bin/docker-entrypoint.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    tty: true
+    stdin_open: true
+
+
 volumes:
   pgadmin_data:
+  node_modules:
