@@ -472,6 +472,8 @@ del esquema `biblioteca`.
 | `node/proyecto/prueba-crypto-s25.js` | Prueba criptográfica |
 | `node/proyecto/prueba-permisos-s25.js` | Prueba de permisos y consultas |
 | `respaldos/` | Respaldos locales excluidos de Git |
+| `scripts/matriz-permisos.md` | Matriz de privilegios por perfil y objeto de base de datos, con decisiones de seguridad. |
+| `scripts/pruebas-permisos.sql` | Batería automatizada de 32 casos de prueba de permisos, triggers y operaciones autorizadas y denegadas. |
 
 ### 2. Inicialización del proyecto
 
@@ -614,6 +616,19 @@ la configuración global de los roles.
 Esta opción requiere que los roles necesarios ya existan.
 
 ### 4. Roles y permisos
+
+La matriz detallada de permisos se encuentra en
+[`scripts/matriz-permisos.md`](scripts/matriz-permisos.md).
+
+Este documento relaciona los perfiles funcionales, el login de la API
+y el propietario técnico con las tablas, columnas, vistas, funciones
+y procedimientos del esquema `biblioteca`.
+
+Los bloques de `scripts/roles.sql` incluyen referencias a las
+secciones correspondientes de la matriz.
+
+La matriz documenta los privilegios de la implementación final
+y las decisiones adoptadas durante el desarrollo del Hito 5.
 
 Se implementaron seis roles PostgreSQL para separar las
 responsabilidades y aplicar el principio de privilegios mínimos.
@@ -1122,6 +1137,79 @@ conexión, criptografía y permisos.
 Adicionalmente, se verificó correctamente la sintaxis de
 los cinco archivos JavaScript nuevos.
 
+### 10.1. Pruebas automatizadas de permisos en PostgreSQL
+
+El archivo
+[`scripts/pruebas-permisos.sql`](scripts/pruebas-permisos.sql)
+contiene 32 casos automatizados de prueba de permisos.
+
+Cada perfil dispone de al menos dos casos de operaciones
+permitidas y dos casos de operaciones denegadas.
+
+Las pruebas se ejecutan mediante `SET LOCAL ROLE`, utilizando
+una conexión administrativa para cambiar temporalmente al
+perfil correspondiente.
+
+#### Ejecutar las pruebas
+
+Desde la raíz del repositorio, en PowerShell:
+
+```powershell
+docker compose exec -T postgres psql `
+    -U curso `
+    -d curso_s25_pruebas `
+    -v ON_ERROR_STOP=1 `
+    -P pager=off `
+    -f /scripts/pruebas-permisos.sql
+```
+
+El script utiliza una transacción y crea registros temporales
+para comprobar las operaciones de forma independiente de los
+datos históricos.
+
+Al finalizar, ejecuta `ROLLBACK` y verifica que los registros
+temporales de usuario y libro no permanezcan almacenados.
+
+Las secuencias de PostgreSQL pueden avanzar durante las pruebas,
+ya que sus incrementos no se revierten mediante `ROLLBACK`.
+
+No ejecutar esta batería sobre la base principal `curso`.
+
+#### Resultados verificados
+
+| Perfil | Permitidas | Denegadas | Superadas |
+|---|---:|---:|---:|
+| Lector | 2 | 3 | 5/5 |
+| Administrador | 4 | 3 | 7/7 |
+| Bibliotecario | 5 | 4 | 9/9 |
+| Auditor | 4 | 2 | 6/6 |
+| API | 2 | 3 | 5/5 |
+| **Total** | **17** | **15** | **32/32** |
+
+También se verificó:
+
+- Ejecución de un trigger del Hito 4 mediante el rol
+  `biblio_bibliotecario`.
+- Actualización automática de la disponibilidad de ejemplares.
+- Registro de préstamos y devoluciones mediante procedimientos.
+- Protección del contador de ejemplares disponibles.
+- Denegación del acceso directo a los hashes de contraseñas.
+- Propiedad de las 13 rutinas por `biblio_owner`.
+- Uso de `SECURITY DEFINER` en las rutinas del proyecto.
+- Reversión de los registros temporales.
+
+La batería completa se ejecutó satisfactoriamente en
+`curso_s25_pruebas` y en la base restaurada `copia`.
+
+| Base de datos | Casos superados | Código de salida |
+|---|---:|---:|
+| `curso_s25_pruebas` | 32/32 | 0 |
+| `copia` | 32/32 | 0 |
+| **Total de ejecuciones exitosas de casos** | **64/64** | |
+
+Estas pruebas complementan las pruebas directas de conexión
+desde Node.js y las 31 pruebas de regresión HTTP.
+
 ### 11. Respaldo y restauración
 
 Los respaldos se almacenan localmente en `respaldos/`.
@@ -1312,8 +1400,153 @@ administración de cuentas y los procedimientos de préstamos
 y devoluciones con sus permisos correspondientes.
 
 Se verificaron su estructura y su integridad durante la
-transferencia. No se realizó una restauración completa
-adicional de este archivo específico.
+transferencia.
+
+Posteriormente, este archivo específico se restauró
+directamente en una nueva base de datos denominada `copia`,
+cumpliendo el ejercicio de respaldo y restauración del Hito 5.
+
+#### Restauración definitiva en copia
+
+Desde la raíz del repositorio, en PowerShell:
+
+```powershell
+$nombre = "curso_s25_corregido_20261211_230531.dump"
+
+docker compose cp ".\respaldos\$nombre" "postgres:/tmp/$nombre"
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Fallo la copia del respaldo."
+}
+
+$catalogo = docker compose exec -T postgres pg_restore `
+    --list "/tmp/$nombre"
+
+if ($LASTEXITCODE -ne 0) {
+    throw "No se pudo interpretar el respaldo."
+}
+
+$catalogo | Select-Object -First 20
+
+$existe = docker compose exec -T postgres psql `
+    -U curso `
+    -d postgres `
+    -v ON_ERROR_STOP=1 `
+    -P pager=off `
+    -qAt `
+    -c "SELECT count(*) FROM pg_database WHERE datname = 'copia';"
+
+if ($LASTEXITCODE -ne 0) {
+    throw "No se pudo comprobar la existencia de copia."
+}
+
+if ("$existe".Trim() -ne "0") {
+    throw "La base copia ya existe. No se sobrescribira."
+}
+
+docker compose exec -T postgres createdb `
+    -U curso `
+    -O curso `
+    -T template0 `
+    -E UTF8 `
+    copia
+
+if ($LASTEXITCODE -ne 0) {
+    throw "No se pudo crear copia."
+}
+
+docker compose exec -T postgres pg_restore `
+    -U curso `
+    -d copia `
+    --exit-on-error `
+    --single-transaction `
+    --verbose `
+    "/tmp/$nombre"
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Fallo la restauracion."
+}
+```
+
+El nombre del archivo debe ajustarse al respaldo local de
+cada integrante del proyecto.
+
+La restauración conserva los propietarios y permisos
+almacenados en el respaldo.
+
+Los roles globales de PostgreSQL deben existir previamente
+en el servidor de destino, puesto que `pg_dump` no incluye
+sus definiciones.
+
+#### Resultados de la restauración definitiva
+
+La restauración se completó con código de salida 0.
+
+Se compararon las cantidades de registros y objetos entre
+la base de origen y la base restaurada.
+
+| Componente | `curso_s25_pruebas` | `copia` |
+|---|---:|---:|
+| Libros | 32 | 32 |
+| Ejemplares | 94 | 94 |
+| Usuarios | 20 | 20 |
+| Préstamos | 31 | 31 |
+| Devoluciones | 14 | 14 |
+| Roles funcionales | 2 | 2 |
+| Total de registros de biblioteca | 193 | 193 |
+| Tablas de biblioteca | 6 | 6 |
+| Vistas | 6 | 6 |
+| Funciones | 11 | 11 |
+| Procedimientos | 2 | 2 |
+| Triggers | 7 | 7 |
+| Rutinas SECURITY DEFINER | 13 | 13 |
+| Inconsistencias de disponibilidad | 0 | 0 |
+| Inconsistencias de estados de préstamos | 0 | 0 |
+| Versión de pgcrypto | 1.3 | 1.3 |
+
+Las comprobaciones de diagnóstico se realizaron utilizando
+la zona horaria `America/Bogota`.
+
+Adicionalmente, se ejecutó la batería de permisos sobre
+la base restaurada:
+
+```powershell
+docker compose exec -T postgres psql `
+    -U curso `
+    -d copia `
+    -v ON_ERROR_STOP=1 `
+    -P pager=off `
+    -f /scripts/pruebas-permisos.sql
+```
+
+Resultado:
+
+```text
+RESULTADO FINAL: 32 DE 32 PRUEBAS SUPERADAS
+Lector: 5 de 5
+Administrador: 7 de 7
+Bibliotecario: 9 de 9
+Auditor: 6 de 6
+API: 5 de 5
+Permitidas: 17 de 17
+Denegadas: 15 de 15
+Trigger Hito 4: verificado
+Propietario tecnico: verificado
+Registros temporales: revertidos
+Codigo de salida: 0
+```
+
+La restauración quedó validada estructural y funcionalmente
+para los escenarios evaluados.
+
+Las cantidades coincidentes no constituyen una comparación
+exhaustiva de todos los valores almacenados.
+
+El respaldo incluye el esquema `biblioteca`, los esquemas
+auxiliares de carga y la extensión `pgcrypto`.
+
+El archivo permanece almacenado localmente en `respaldos/`
+y excluido del repositorio mediante `.gitignore`.
 
 ### 12. Alcance y limitaciones de seguridad
 
@@ -1358,6 +1591,9 @@ componentes para las próximas actividades del proyecto:
 - Control de acceso según el estado de las cuentas.
 - Procedimientos de respaldo y restauración.
 - Programas de prueba de conexión, criptografía y permisos.
+- Matriz documentada de permisos por perfil y objeto.
+- Batería automatizada de 32 casos de prueba de permisos.
+- Respaldo definitivo restaurado y validado en `copia`.
 
 Cada integrante debe conservar sus datos locales y evitar
 publicar archivos de respaldo, contraseñas reales, secretos

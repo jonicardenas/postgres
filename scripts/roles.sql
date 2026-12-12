@@ -2,6 +2,7 @@
 -- S25 - Hito 5: roles y permisos del esquema biblioteca
 -- Ejecutar como propietario del esquema o superusuario.
 -- Prefijo exclusivo: biblio_
+-- Documento de referencia: scripts/matriz-permisos.md
 --
 -- Contraseñas incluidas: SOLO DESARROLLO.
 -- En producción deben sustituirse por credenciales seguras.
@@ -31,6 +32,7 @@
     \echo Configurando roles globales de PostgreSQL...
 
 -- 1. Crear los roles si todavía no existen.
+-- Matriz, secciones 2 y 9: creacion y reutilizacion de los seis roles.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'biblio_lector') THEN
@@ -60,6 +62,7 @@ END
 $$;
 
 -- 2. Configuración de los roles.
+-- Matriz, secciones 2, 9 y 10: atributos y credenciales de desarrollo.
 -- Contraseñas temporales de desarrollo; no reutilizar en producción.
 ALTER ROLE biblio_lector
     WITH LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
@@ -92,6 +95,7 @@ ALTER ROLE biblio_owner
 \endif
 
 -- 3. Permisos base: retirar privilegios anteriores de estos roles.
+-- Matriz, secciones 3 a 7: restricciones comunes a todos los roles.
 -- No se eliminan roles ni objetos.
 REVOKE ALL ON SCHEMA biblioteca FROM PUBLIC;
 
@@ -144,6 +148,7 @@ GRANT USAGE ON SCHEMA biblioteca
        biblio_administrador, biblio_auditor, biblio_api;
 
 -- Permisos internos mínimos del propietario de las rutinas y vistas.
+-- Matriz, seccion 4, fila biblio_owner: permisos internos sobre tablas.
 -- No se conceden estos permisos a los perfiles funcionales.
 GRANT USAGE ON SCHEMA biblioteca TO biblio_owner;
 
@@ -186,6 +191,7 @@ WHERE NOT EXISTS (
 );
 
 -- 4. Función controlada para crear cuentas.
+-- Matriz, seccion 6, fila biblio_administrador: funcion F3.
 -- El administrador solo puede crear lectores y bibliotecarios.
 -- La contraseña se almacena con el mismo mecanismo que la carga inicial.
 CREATE OR REPLACE FUNCTION biblioteca.crear_cuenta(
@@ -261,6 +267,7 @@ $$;
 
 
 -- 5. Función controlada para cambiar el estado de una cuenta.
+-- Matriz, seccion 6, fila biblio_administrador: funcion F2.
 -- No permite modificar cuentas con perfiles distintos de lector
 -- o bibliotecario.
 CREATE OR REPLACE FUNCTION biblioteca.cambiar_estado_cuenta(
@@ -300,6 +307,7 @@ $$;
 
 
 -- 6. Funcion de autenticacion para la API.
+-- Matriz, seccion 6, fila biblio_api: funcion F1.
 -- La contrasena se verifica dentro de PostgreSQL.
 -- No se devuelve el hash al rol de conexion de la API.
 
@@ -340,6 +348,7 @@ $$;
 
 
 -- 7. Función de historial para la API.
+-- Matriz, seccion 6, fila biblio_api: funcion F9.
 -- La API debe pasar exclusivamente el ID de la sesión autenticada.
 CREATE OR REPLACE FUNCTION biblioteca.historial_lector(
     p_id_usuario integer
@@ -383,6 +392,7 @@ $$;
 
 
 -- Comprobar que la cuenta de una sesion sigue habilitada.
+-- Matriz, seccion 6, fila biblio_api: funcion F10.
 CREATE OR REPLACE FUNCTION biblioteca.lector_activo(
     p_id_usuario integer
 )
@@ -411,6 +421,7 @@ GRANT EXECUTE ON FUNCTION biblioteca.lector_activo(integer)
 
 
 -- 8. Revocar EXECUTE público de las funciones nuevas.
+-- Matriz, secciones 6 y 7: impedir la ejecucion publica de rutinas.
 REVOKE ALL ON FUNCTION biblioteca.crear_cuenta(
     varchar, varchar, varchar, varchar, varchar, varchar, varchar
 ) FROM PUBLIC;
@@ -427,6 +438,7 @@ REVOKE ALL ON FUNCTION biblioteca.historial_lector(integer)
 
 
 -- 9. LECTOR: consulta únicamente las columnas públicas del catálogo.
+-- Matriz, seccion 4, fila biblio_lector: SELECT(C1) sobre libro.
 -- Matriz: lector -> libro: SELECT de columnas no sensibles.
 GRANT SELECT (
     "PK_id_libro", "titulo", "autor", "editorial",
@@ -435,6 +447,7 @@ GRANT SELECT (
 
 
 -- 10. BIBLIOTECARIO: consulta de operación.
+-- Matriz, secciones 4 y 7, fila biblio_bibliotecario: consultas, escritura C3/C4 y EXECUTE P1/P2.
 -- Matriz: bibliotecario -> usuario: SELECT de datos no sensibles.
 GRANT SELECT (
     "PK_id_usuario", "FK_id_rol", "correo", "estado",
@@ -481,6 +494,7 @@ GRANT EXECUTE ON PROCEDURE biblioteca.registrar_devolucion(
 
 
 -- 11. ADMINISTRADOR: consulta de cuentas sin contraseña.
+-- Matriz, secciones 4, 5 y 6, fila biblio_administrador: SELECT(C2), rol, V1/V2 y EXECUTE F2/F3.
 -- Matriz: administrador -> usuario: SELECT de columnas no sensibles.
 GRANT SELECT (
     "PK_id_usuario", "FK_id_rol", "correo", "estado",
@@ -506,6 +520,7 @@ TO biblio_administrador;
 
 
 -- 12. AUDITOR: solo los cuatro reportes.
+-- Matriz, seccion 5, fila biblio_auditor: SELECT sobre V3, V4, V5 y V6.
 -- Matriz: auditor -> vistas de reportes: SELECT.
 GRANT SELECT ON
     biblioteca.v_reporte_libros_mas_prestados,
@@ -516,6 +531,7 @@ TO biblio_auditor;
 
 
 -- 13. API: catálogo y funciones controladas.
+-- Matriz, secciones 4 y 6, fila biblio_api: SELECT(C1) y EXECUTE F1, F9 y F10.
 -- No tiene SELECT directo sobre usuario, prestamo ni devolucion.
 GRANT SELECT (
     "PK_id_libro", "titulo", "autor", "editorial",
@@ -530,6 +546,7 @@ GRANT EXECUTE ON FUNCTION biblioteca.historial_lector(integer)
 
 
 -- 14. Propiedad segura de las rutinas y vistas.
+-- Matriz, secciones 5, 6 y 7, fila biblio_owner: propiedad de vistas y rutinas.
 -- curso es superusuario; ninguna rutina SECURITY DEFINER debe ejecutarse
 -- con sus privilegios. biblio_owner tiene únicamente permisos internos.
 
@@ -566,6 +583,7 @@ ALTER VIEW biblioteca.v_reporte_prestamos_en_mora OWNER TO biblio_owner;
 REVOKE CREATE ON SCHEMA biblioteca FROM biblio_owner;
 
 -- 15. Comprobación informativa de roles y atributos.
+-- Matriz, secciones 2 y 11: comprobacion de los roles configurados.
 SELECT
     rolname,
     rolsuper,
