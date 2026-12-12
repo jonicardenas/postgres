@@ -180,14 +180,39 @@ GRANT USAGE, SELECT ON SEQUENCE
 TO biblio_owner;
 
 
--- Registrar el perfil funcional bibliotecario si todavía no existe.
+-- Registrar los perfiles funcionales faltantes si todavía no existen.
 -- El perfil lector ya se inserta en 01_esquema.sql.
 INSERT INTO biblioteca.rol ("nombre_rol")
-SELECT 'bibliotecario'
+SELECT nombre
+FROM (VALUES ('bibliotecario'), ('administrador'), ('auditor')) AS v(nombre)
 WHERE NOT EXISTS (
     SELECT 1
-    FROM biblioteca.rol
-    WHERE lower("nombre_rol") = 'bibliotecario'
+    FROM biblioteca.rol r
+    WHERE lower(r."nombre_rol") = v.nombre
+);
+
+-- Cuentas de prueba (contraseña de desarrollo: biblioteca2026, hash bcrypt).
+-- Los 20 lectores semilla ya existen desde 03_carga_lectores.sql.
+INSERT INTO biblioteca.usuario (
+    "FK_id_rol", "correo", "estado", "contrasena",
+    "nombres", "documento", "apellidos", "telefono"
+)
+SELECT
+    r."PK_id_rol", v.correo, 'activo',
+    public.crypt('biblioteca2026', public.gen_salt('bf')),
+    v.nombres, v.documento, v.apellidos, v.telefono
+FROM (
+    VALUES
+        ('bibliotecario', 'bibliotecario@biblioteca.edu.co', 'Marta', '2000000001', 'Pérez Gómez', '3002000001'),
+        ('administrador', 'admin@biblioteca.edu.co',         'Jorge', '2000000002', 'Castro Díaz', '3002000002'),
+        ('auditor',       'auditor@biblioteca.edu.co',       'Lucía', '2000000003', 'Ruiz Mora',   '3002000003')
+) AS v(rol, correo, nombres, documento, apellidos, telefono)
+JOIN biblioteca.rol r
+  ON lower(r."nombre_rol") = v.rol
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM biblioteca.usuario u
+    WHERE lower(u."correo") = v.correo
 );
 
 -- 4. Función controlada para crear cuentas.
@@ -253,7 +278,10 @@ BEGIN
         v_id_rol,
         lower(btrim(p_correo)),
         'activo',
-        public.crypt(p_contrasena, public.gen_salt('bf')),
+        CASE
+            WHEN p_contrasena ~ '^\$2[aby]\$[0-9]{2}\$.{53}$' THEN p_contrasena
+            ELSE public.crypt(p_contrasena, public.gen_salt('bf'))
+        END,
         btrim(p_nombres),
         btrim(p_documento),
         btrim(p_apellidos),
@@ -347,6 +375,145 @@ AS $$
 $$;
 
 
+-- 6b. Función de login para todos los perfiles (solo biblio_api).
+-- Devuelve el hash bcrypt únicamente al rol autenticador para que la API
+-- verifique con bcrypt.compare; ningún perfil funcional puede leer hashes.
+CREATE OR REPLACE FUNCTION biblioteca.obtener_cuenta_login(
+    p_correo varchar
+)
+RETURNS TABLE (
+    id_usuario integer,
+    correo varchar,
+    hash varchar,
+    perfil varchar,
+    documento varchar
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
+AS $$
+    SELECT
+        u."PK_id_usuario",
+        u."correo",
+        u."contrasena",
+        lower(r."nombre_rol")::varchar,
+        u."documento"
+    FROM biblioteca.usuario AS u
+    JOIN biblioteca.rol AS r
+      ON r."PK_id_rol" = u."FK_id_rol"
+    WHERE lower(u."correo") = lower(btrim(p_correo))
+      AND u."estado" = 'activo';
+$$;
+
+-- 6c. Funciones controladas para gestión de lectores por el bibliotecario.
+CREATE OR REPLACE FUNCTION biblioteca.registrar_lector(
+    p_documento varchar,
+    p_nombres varchar,
+    p_apellidos varchar,
+    p_correo varchar,
+    p_telefono varchar,
+    p_hash varchar
+)
+RETURNS TABLE (
+    id integer,
+    documento varchar,
+    nombres varchar,
+    apellidos varchar,
+    correo varchar,
+    telefono varchar,
+    estado varchar
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
+AS $$
+DECLARE
+    v_id_rol integer;
+BEGIN
+    SELECT r."PK_id_rol" INTO v_id_rol
+    FROM biblioteca.rol AS r
+    WHERE lower(r."nombre_rol") = 'lector';
+
+    RETURN QUERY
+    INSERT INTO biblioteca.usuario AS u (
+        "FK_id_rol", "correo", "estado", "contrasena",
+        "nombres", "documento", "apellidos", "telefono"
+    )
+    VALUES (
+        v_id_rol,
+        NULLIF(lower(btrim(p_correo)), ''),
+        'activo',
+        p_hash,
+        NULLIF(btrim(p_nombres), ''),
+        NULLIF(btrim(p_documento), ''),
+        NULLIF(btrim(p_apellidos), ''),
+        NULLIF(btrim(p_telefono), '')
+    )
+    RETURNING
+        u."PK_id_usuario", u."documento", u."nombres", u."apellidos",
+        u."correo", u."telefono", u."estado";
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION biblioteca.actualizar_lector(
+    p_documento varchar,
+    p_nombres varchar,
+    p_apellidos varchar,
+    p_correo varchar,
+    p_telefono varchar
+)
+RETURNS TABLE (
+    id integer,
+    documento varchar,
+    nombres varchar,
+    apellidos varchar,
+    correo varchar,
+    telefono varchar,
+    estado varchar
+)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
+AS $$
+    UPDATE biblioteca.usuario AS u
+    SET "nombres" = NULLIF(btrim(p_nombres), ''),
+        "apellidos" = NULLIF(btrim(p_apellidos), ''),
+        "correo" = NULLIF(lower(btrim(p_correo)), ''),
+        "telefono" = NULLIF(btrim(p_telefono), '')
+    FROM biblioteca.rol AS r
+    WHERE u."FK_id_rol" = r."PK_id_rol"
+      AND lower(r."nombre_rol") = 'lector'
+      AND u."documento" = btrim(p_documento)
+    RETURNING
+        u."PK_id_usuario", u."documento", u."nombres", u."apellidos",
+        u."correo", u."telefono", u."estado";
+$$;
+
+CREATE OR REPLACE FUNCTION biblioteca.inactivar_lector(
+    p_documento varchar
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
+AS $$
+DECLARE
+    v_actualizados integer;
+BEGIN
+    UPDATE biblioteca.usuario AS u
+    SET "estado" = 'inactivo'
+    FROM biblioteca.rol AS r
+    WHERE u."FK_id_rol" = r."PK_id_rol"
+      AND lower(r."nombre_rol") = 'lector'
+      AND u."documento" = btrim(p_documento)
+      AND u."estado" = 'activo';
+
+    GET DIAGNOSTICS v_actualizados = ROW_COUNT;
+    RETURN v_actualizados > 0;
+END;
+$$;
+
 -- 7. Función de historial para la API.
 -- Matriz, seccion 6, fila biblio_api: funcion F9.
 -- La API debe pasar exclusivamente el ID de la sesión autenticada.
@@ -436,14 +603,31 @@ REVOKE ALL ON FUNCTION biblioteca.autenticar_lector(varchar, varchar)
 REVOKE ALL ON FUNCTION biblioteca.historial_lector(integer)
     FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION biblioteca.obtener_cuenta_login(varchar)
+    FROM PUBLIC;
 
--- 9. LECTOR: consulta únicamente las columnas públicas del catálogo.
+REVOKE ALL ON FUNCTION biblioteca.registrar_lector(
+    varchar, varchar, varchar, varchar, varchar, varchar
+) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION biblioteca.actualizar_lector(
+    varchar, varchar, varchar, varchar, varchar
+) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION biblioteca.inactivar_lector(varchar)
+    FROM PUBLIC;
+
+
+-- 9. LECTOR: consulta únicamente las columnas públicas del catálogo y su historial.
 -- Matriz, seccion 4, fila biblio_lector: SELECT(C1) sobre libro.
 -- Matriz: lector -> libro: SELECT de columnas no sensibles.
 GRANT SELECT (
     "PK_id_libro", "titulo", "autor", "editorial",
     "ejemplares_disponibles", "anio_publicacion", "categoria", "isbn"
 ) ON biblioteca.libro TO biblio_lector;
+
+GRANT EXECUTE ON FUNCTION biblioteca.historial_lector(integer)
+    TO biblio_lector;
 
 
 -- 10. BIBLIOTECARIO: consulta de operación.
@@ -491,6 +675,20 @@ GRANT EXECUTE ON PROCEDURE biblioteca.registrar_prestamo(
 GRANT EXECUTE ON PROCEDURE biblioteca.registrar_devolucion(
     integer, integer, varchar
 ) TO biblio_bibliotecario;
+
+GRANT EXECUTE ON FUNCTION biblioteca.en_mora(integer)
+    TO biblio_bibliotecario;
+
+GRANT EXECUTE ON FUNCTION biblioteca.registrar_lector(
+    varchar, varchar, varchar, varchar, varchar, varchar
+) TO biblio_bibliotecario;
+
+GRANT EXECUTE ON FUNCTION biblioteca.actualizar_lector(
+    varchar, varchar, varchar, varchar, varchar
+) TO biblio_bibliotecario;
+
+GRANT EXECUTE ON FUNCTION biblioteca.inactivar_lector(varchar)
+    TO biblio_bibliotecario;
 
 
 -- 11. ADMINISTRADOR: consulta de cuentas sin contraseña.
@@ -544,6 +742,9 @@ GRANT EXECUTE ON FUNCTION biblioteca.autenticar_lector(varchar, varchar)
 GRANT EXECUTE ON FUNCTION biblioteca.historial_lector(integer)
     TO biblio_api;
 
+GRANT EXECUTE ON FUNCTION biblioteca.obtener_cuenta_login(varchar)
+    TO biblio_api;
+
 
 -- 14. Propiedad segura de las rutinas y vistas.
 -- Matriz, secciones 5, 6 y 7, fila biblio_owner: propiedad de vistas y rutinas.
@@ -570,6 +771,10 @@ ALTER FUNCTION biblioteca.cambiar_estado_cuenta(integer, varchar) OWNER TO bibli
 ALTER FUNCTION biblioteca.autenticar_lector(varchar, varchar) OWNER TO biblio_owner;
 ALTER FUNCTION biblioteca.historial_lector(integer) OWNER TO biblio_owner;
 ALTER FUNCTION biblioteca.lector_activo(integer) OWNER TO biblio_owner;
+ALTER FUNCTION biblioteca.obtener_cuenta_login(varchar) OWNER TO biblio_owner;
+ALTER FUNCTION biblioteca.registrar_lector(varchar, varchar, varchar, varchar, varchar, varchar) OWNER TO biblio_owner;
+ALTER FUNCTION biblioteca.actualizar_lector(varchar, varchar, varchar, varchar, varchar) OWNER TO biblio_owner;
+ALTER FUNCTION biblioteca.inactivar_lector(varchar) OWNER TO biblio_owner;
 
 -- Vistas de diagnóstico y reportes.
 ALTER VIEW biblioteca.v_descuadre_disponibles OWNER TO biblio_owner;

@@ -8,9 +8,9 @@
 -- Ejecutar como curso en una base independiente de pruebas.
 -- No ejecutar sobre la base principal.
 --
--- 32 pruebas:
---   17 operaciones permitidas.
---   15 operaciones denegadas.
+-- 39 pruebas:
+--   20 operaciones permitidas.
+--   19 operaciones denegadas.
 --
 -- Las operaciones denegadas deben producir SQLSTATE 42501.
 -- Cualquier resultado inesperado cancela la ejecucion.
@@ -81,7 +81,7 @@ SELECT
 -- ============================================================
 -- 1. LECTOR
 -- Matriz: biblio_lector
--- 2 permitidas y 3 denegadas
+-- 3 permitidas y 4 denegadas
 -- ============================================================
 
 \echo ========== 1. LECTOR ==========
@@ -139,6 +139,23 @@ BEGIN
         WHEN insufficient_privilege THEN
             RAISE NOTICE 'OK L05: lectura de prestamos denegada';
     END;
+
+    -- L06. Esperado: consulta controlada de su historial (GET /mis-prestamos).
+    PERFORM *
+    FROM biblioteca.historial_lector(2);
+
+    RAISE NOTICE 'OK L06: historial_lector permitido';
+
+    -- L07. Esperado: funcion de login (hashes) denegada al lector.
+    BEGIN
+        PERFORM *
+        FROM biblioteca.obtener_cuenta_login('bibliotecario@biblioteca.edu.co');
+
+        RAISE EXCEPTION 'FALLO L07: obtener_cuenta_login permitida';
+    EXCEPTION
+        WHEN insufficient_privilege THEN
+            RAISE NOTICE 'OK L07: obtener_cuenta_login denegada';
+    END;
 END
 $$;
 
@@ -147,7 +164,7 @@ RESET ROLE;
 -- ============================================================
 -- 2. ADMINISTRADOR
 -- Matriz: biblio_administrador
--- 4 permitidas y 3 denegadas
+-- 4 permitidas y 4 denegadas
 --
 -- Se ejecuta antes del bibliotecario para crear el lector
 -- temporal que se utilizara en las pruebas posteriores.
@@ -273,6 +290,17 @@ BEGIN
         WHEN insufficient_privilege THEN
             RAISE NOTICE 'OK A07: CALL denegado';
     END;
+
+    -- A08. Esperado: funcion de login (hashes) denegada al administrador.
+    BEGIN
+        PERFORM *
+        FROM biblioteca.obtener_cuenta_login('admin@biblioteca.edu.co');
+
+        RAISE EXCEPTION 'FALLO A08: obtener_cuenta_login permitida';
+    EXCEPTION
+        WHEN insufficient_privilege THEN
+            RAISE NOTICE 'OK A08: obtener_cuenta_login denegada';
+    END;
 END
 $$;
 
@@ -281,7 +309,7 @@ RESET ROLE;
 -- ============================================================
 -- 3. BIBLIOTECARIO
 -- Matriz: biblio_bibliotecario
--- 5 permitidas y 4 denegadas
+-- 6 permitidas y 5 denegadas
 -- ============================================================
 
 \echo ========== 3. BIBLIOTECARIO ==========
@@ -555,6 +583,47 @@ BEGIN
         WHEN insufficient_privilege THEN
             RAISE NOTICE 'OK B09: lectura de hash denegada';
     END;
+
+    -- B10. Esperado: gestion controlada de lectores y funcion en_mora (API S26).
+    PERFORM biblioteca.en_mora(v_id_usuario);
+
+    PERFORM *
+    FROM biblioteca.registrar_lector(
+        'B' || current_setting('pruebas_s25.documento'),
+        'Lector',
+        'Bibliotecario',
+        'b_' || current_setting('pruebas_s25.correo'),
+        '3009999999',
+        '$2a$10$abcdefghijklmnopqrstuv1234567890123456789012345678901'
+    );
+
+    PERFORM *
+    FROM biblioteca.actualizar_lector(
+        'B' || current_setting('pruebas_s25.documento'),
+        'Lector Editado',
+        'Bibliotecario',
+        'b_' || current_setting('pruebas_s25.correo'),
+        '3008888888'
+    );
+
+    IF biblioteca.inactivar_lector(
+        'B' || current_setting('pruebas_s25.documento')
+    ) IS DISTINCT FROM true THEN
+        RAISE EXCEPTION 'FALLO B10: inactivar_lector no inactivo la cuenta';
+    END IF;
+
+    RAISE NOTICE 'OK B10: en_mora y funciones de gestion de lectores permitidas';
+
+    -- B11. Esperado: funcion de login (hashes) denegada al bibliotecario.
+    BEGIN
+        PERFORM *
+        FROM biblioteca.obtener_cuenta_login('bibliotecario@biblioteca.edu.co');
+
+        RAISE EXCEPTION 'FALLO B11: obtener_cuenta_login permitida';
+    EXCEPTION
+        WHEN insufficient_privilege THEN
+            RAISE NOTICE 'OK B11: obtener_cuenta_login denegada';
+    END;
 END
 $$;
 
@@ -563,7 +632,7 @@ RESET ROLE;
 -- ============================================================
 -- 4. AUDITOR
 -- Matriz: biblio_auditor
--- 4 permitidas y 2 denegadas
+-- 4 permitidas y 3 denegadas
 -- ============================================================
 
 \echo ========== 4. AUDITOR ==========
@@ -619,6 +688,17 @@ BEGIN
         WHEN insufficient_privilege THEN
             RAISE NOTICE 'OK AU06: lectura de hash denegada';
     END;
+
+    -- AU07. Esperado: funcion de login (hashes) denegada al auditor.
+    BEGIN
+        PERFORM *
+        FROM biblioteca.obtener_cuenta_login('auditor@biblioteca.edu.co');
+
+        RAISE EXCEPTION 'FALLO AU07: obtener_cuenta_login permitida';
+    EXCEPTION
+        WHEN insufficient_privilege THEN
+            RAISE NOTICE 'OK AU07: obtener_cuenta_login denegada';
+    END;
 END
 $$;
 
@@ -627,7 +707,7 @@ RESET ROLE;
 -- ============================================================
 -- 5. API
 -- Matriz: biblio_api
--- 2 permitidas y 3 denegadas
+-- 3 permitidas y 3 denegadas
 -- ============================================================
 
 \echo ========== 5. API ==========
@@ -741,6 +821,21 @@ BEGIN
         WHEN insufficient_privilege THEN
             RAISE NOTICE 'OK API05: lectura de devoluciones denegada';
     END;
+
+    -- API06. Esperado: obtener_cuenta_login permitida solo al autenticador (POST /login).
+    IF NOT EXISTS (
+        SELECT 1
+        FROM biblioteca.obtener_cuenta_login(
+            current_setting('pruebas_s25.correo')::varchar
+        )
+        WHERE id_usuario = v_id_usuario
+          AND perfil = 'lector'
+          AND hash LIKE '$2%'
+    ) THEN
+        RAISE EXCEPTION 'FALLO API06: obtener_cuenta_login no devolvio la cuenta esperada';
+    END IF;
+
+    RAISE NOTICE 'OK API06: obtener_cuenta_login permitida para biblio_api';
 END
 $$;
 
@@ -748,7 +843,7 @@ RESET ROLE;
 
 -- ============================================================
 -- 6. Verificacion del propietario tecnico
--- Comprobacion adicional, no incluida en las 32 pruebas.
+-- Comprobacion adicional, no incluida en las 39 pruebas.
 -- ============================================================
 
 \echo ========== 6. PROPIETARIO TECNICO ==========
@@ -819,14 +914,14 @@ SELECT
 \endif
 
 \echo ============================================================
-\echo RESULTADO FINAL: 32 DE 32 PRUEBAS SUPERADAS
-\echo Lector:          5 de 5
-\echo Administrador:   7 de 7
-\echo Bibliotecario:   9 de 9
-\echo Auditor:         6 de 6
-\echo API:             5 de 5
-\echo Permitidas:     17 de 17
-\echo Denegadas:      15 de 15
+\echo RESULTADO FINAL: 39 DE 39 PRUEBAS SUPERADAS
+\echo Lector:          7 de 7
+\echo Administrador:   8 de 8
+\echo Bibliotecario:  11 de 11
+\echo Auditor:         7 de 7
+\echo API:             6 de 6
+\echo Permitidas:     20 de 20
+\echo Denegadas:      19 de 19
 \echo Trigger Hito 4: verificado
 \echo Propietario tecnico: verificado
 \echo Registros temporales: revertidos

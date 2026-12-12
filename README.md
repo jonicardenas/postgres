@@ -9,21 +9,35 @@ Jonathan David Borrero Viveros  2520360
 ## Qué hay en el repositorio
 
 ```
-docker-compose.yml              PostgreSQL 16 y pgAdmin
+docker-compose.yml              PostgreSQL 16, pgAdmin y Node.js 26
 .env.example                    variables de entorno (se puede copiar a .env, pero no es obligatorio)
 init/01_esquema.sql             esquema `biblioteca` normalizado (3FN / FNBC) y vistas de verificación
+init/02_carga_libros.sql        carga inicial de libros y ejemplares
+init/03_carga_lectores.sql      carga inicial de lectores (hashes bcrypt)
+init/04_datos_prueba.sql        carga de préstamos y devoluciones históricos
 init/05_programacion.sql        funciones, procedimientos y triggers del esquema `biblioteca` (Hito 4)
+init/06_vistas_reportes.sql     vistas de los 4 reportes del proyecto
+init/07_roles.sql               creación y permisos de los 6 roles `biblio_*` (Hito 5)
 scripts/carga-libros.sql        carga y validación de libros y ejemplares
 scripts/carga-lectores.sql      carga y validación de lectores
 scripts/datos-prueba.sql        31 préstamos y 14 devoluciones de prueba (S16 / S20)
 scripts/reportes.sql            los 4 reportes del proyecto sobre `biblioteca` (S16 / S20)
+scripts/vistas-reportes.sql     definición de las 4 vistas de reportes para `biblio_auditor` (S25)
 scripts/normalizacion.sql       migración y verificación del esquema para el Hito 3 (S20)
 scripts/programacion.sql        funciones, procedimientos y triggers para el Hito 4 (S22)
 scripts/pruebas-programacion.sql batería de pruebas de procedimientos y triggers (S22)
+scripts/S25-salas.sql           esquema `salas` del laboratorio S25 Parte A
+scripts/S25-roles.sql           roles y permisos `s25_*` de S25 Parte A (A1–A3)
+scripts/S25-pruebas.sql         batería completa de pruebas S25 Parte A (A4)
+scripts/roles.sql               roles `biblio_*`, funciones controladas y permisos del Hito 5 (S25/S26)
+scripts/matriz-permisos.md      matriz de permisos por rol y objeto de `biblioteca` (S25 Parte B)
+scripts/pruebas-permisos.sql    batería automatizada de 39 pruebas de permisos en `biblioteca` (S25 Parte B)
 scripts/datos/                  CSV semilla, CSV con errores y nuestros CSV propios
+node/proyecto/                  scripts Node.js de S24 y S25 (montados en `/usr/src/s25` del contenedor `node`)
 S20/documento_s20.md            documento de normalización del Hito 3 (antes y después)
 s22/documento_s22Hito4.md       documento de selección y diseño de procedimientos y triggers (Hito 4)
 assets/                         evidencias y salidas de verificación de los reportes y del Hito 4
+api/                            API REST del proyecto (Hito 5 / S26) montada en `/usr/src/app` con OpenAPI y `pruebas.http`
 ```
 
 ## Cómo levantar el contenedor
@@ -386,16 +400,18 @@ No deben reutilizarse en producción.
 
 ### Ejecutar las pruebas de Node.js
 
-El programa `node/proyecto/probar-roles.js` se conecta explícitamente con
-las credenciales de cada perfil. No utiliza el superusuario `curso` para
-las conexiones de prueba.
+El programa `node/proyecto/probar-roles.js` (montado en `/usr/src/s25/probar-roles.js`
+dentro del contenedor `node`) se conecta explícitamente con las credenciales de cada
+perfil. No utiliza el superusuario `curso` para las conexiones de prueba.
 
 ```bash
-docker compose exec node node probar-roles.js
+docker compose exec node node /usr/src/s25/probar-roles.js
 ```
 
-Las operaciones se ejecutan dentro de transacciones y se revierten para
-evitar dejar cambios de prueba.
+Con la base recién cargada reproduce la salida de referencia de A5:
+`s25_estudiante` crea la reserva del viernes 15:00–16:00 (la agenda pasa de 9 a 10 filas),
+`s25_coordinacion` recibe `[P0001]` por el cruce en el mismo horario y `s25_auditor` solo
+accede a `uso_salas`. Para repetir la corrida desde cero, recargar `S25-salas.sql` y `S25-roles.sql`.
 
 ### Respaldo y restauración del esquema salas
 
@@ -473,7 +489,7 @@ del esquema `biblioteca`.
 | `node/proyecto/prueba-permisos-s25.js` | Prueba de permisos y consultas |
 | `respaldos/` | Respaldos locales excluidos de Git |
 | `scripts/matriz-permisos.md` | Matriz de privilegios por perfil y objeto de base de datos, con decisiones de seguridad. |
-| `scripts/pruebas-permisos.sql` | Batería automatizada de 32 casos de prueba de permisos, triggers y operaciones autorizadas y denegadas. |
+| `scripts/pruebas-permisos.sql` | Batería automatizada de 39 casos de prueba de permisos, triggers y operaciones autorizadas y denegadas. |
 
 ### 2. Inicialización del proyecto
 
@@ -700,16 +716,17 @@ de `biblioteca.libro`:
 También puede ejecutar las funciones:
 
 ```sql
+biblioteca.obtener_cuenta_login(varchar)
 biblioteca.autenticar_lector(varchar, varchar)
 biblioteca.lector_activo(integer)
 biblioteca.historial_lector(integer)
 ```
 
-No dispone de acceso directo a las tablas de usuarios, préstamos
-y devoluciones ni a las contraseñas almacenadas.
+No dispone de acceso directo (`SELECT`) a las tablas `usuario`, `prestamo`
+ni `devolucion`, ni a la columna `usuario.contrasena`.
 
-Las funciones privilegiadas utilizan `SECURITY DEFINER`,
-un `search_path` controlado y permisos de ejecución restringidos.
+Las funciones privilegiadas utilizan `SECURITY DEFINER`, propiedad de
+`biblio_owner`, un `search_path` controlado y permisos de ejecución restringidos.
 
 ### 5. Funciones, procedimientos y triggers
 
@@ -764,21 +781,26 @@ adicionales de actualización.
 
 ### 6. Autenticación y seguridad
 
-La autenticación de lectores se realiza mediante la función:
+Ningún perfil funcional (`biblio_lector`, `biblio_bibliotecario`,
+`biblio_administrador`, `biblio_auditor`) ni `biblio_api` tiene permiso
+`SELECT` directo sobre `biblioteca.usuario.contrasena`.
+
+Para el inicio de sesión de los cuatro perfiles en la API del Hito 5 (`api/src/auth.js`),
+el pool del rol autenticador `biblio_api` ejecuta la función `SECURITY DEFINER`:
+
+```sql
+biblioteca.obtener_cuenta_login(varchar)
+```
+
+y verifica la contraseña con `bcrypt.compare` en Node.js (los perfiles funcionales
+tienen denegada su ejecución con `42501`). Adicionalmente se conserva:
 
 ```sql
 biblioteca.autenticar_lector(varchar, varchar)
 ```
 
-La función comprueba la contraseña utilizando `pgcrypto`
-dentro de PostgreSQL.
-
-La API recibe el resultado de la validación y la información
-necesaria para identificar la cuenta, pero no recibe el hash
-de la contraseña almacenada.
-
-La función anterior `cuenta_para_login` fue eliminada para
-evitar entregar hashes de contraseñas a Node.js.
+para validación directa con `pgcrypto` dentro de PostgreSQL en los scripts de
+verificación de S25. La función obsoleta `cuenta_para_login` permanece eliminada.
 
 La función:
 
@@ -961,7 +983,7 @@ $secreto.Trim() | docker compose exec -T `
     -e PGPASSWORD=dev_api_2026 `
     -e PORT=3001 `
     -e NODE_ENV=development `
-    node sh -c 'IFS= read -r SESSION_SECRET; export SESSION_SECRET; exec node biblioteca-api.js'
+    node sh -c 'IFS= read -r SESSION_SECRET; export SESSION_SECRET; exec node /usr/src/s25/biblioteca-api.js'
 ```
 
 La contraseña utilizada corresponde exclusivamente al
@@ -1024,7 +1046,7 @@ foreach ($prueba in $pruebas) {
         -e PGDATABASE=curso_s25_pruebas `
         -e PGUSER=biblio_api `
         -e PGPASSWORD=dev_api_2026 `
-        node node $prueba
+        node node "/usr/src/s25/$prueba"
 
     if ($LASTEXITCODE -ne 0) {
         throw "Fallo en $prueba"
@@ -1141,7 +1163,9 @@ los cinco archivos JavaScript nuevos.
 
 El archivo
 [`scripts/pruebas-permisos.sql`](scripts/pruebas-permisos.sql)
-contiene 32 casos automatizados de prueba de permisos.
+contiene 39 casos automatizados de prueba de permisos (incluyendo los 32
+casos base de S25 y los 7 casos de control de las funciones de login y
+gestión de lectores usadas por la API del Hito 5).
 
 Cada perfil dispone de al menos dos casos de operaciones
 permitidas y dos casos de operaciones denegadas.
@@ -1179,12 +1203,12 @@ No ejecutar esta batería sobre la base principal `curso`.
 
 | Perfil | Permitidas | Denegadas | Superadas |
 |---|---:|---:|---:|
-| Lector | 2 | 3 | 5/5 |
-| Administrador | 4 | 3 | 7/7 |
-| Bibliotecario | 5 | 4 | 9/9 |
-| Auditor | 4 | 2 | 6/6 |
-| API | 2 | 3 | 5/5 |
-| **Total** | **17** | **15** | **32/32** |
+| Lector | 3 | 4 | 7/7 |
+| Administrador | 4 | 4 | 8/8 |
+| Bibliotecario | 6 | 5 | 11/11 |
+| Auditor | 4 | 3 | 7/7 |
+| API | 3 | 3 | 6/6 |
+| **Total** | **20** | **19** | **39/39** |
 
 También se verificó:
 
@@ -1193,8 +1217,9 @@ También se verificó:
 - Actualización automática de la disponibilidad de ejemplares.
 - Registro de préstamos y devoluciones mediante procedimientos.
 - Protección del contador de ejemplares disponibles.
-- Denegación del acceso directo a los hashes de contraseñas.
-- Propiedad de las 13 rutinas por `biblio_owner`.
+- Denegación del acceso directo a los hashes de contraseñas y de
+  `obtener_cuenta_login` para los cuatro perfiles funcionales.
+- Propiedad de las 17 rutinas por `biblio_owner`.
 - Uso de `SECURITY DEFINER` en las rutinas del proyecto.
 - Reversión de los registros temporales.
 
@@ -1378,20 +1403,20 @@ las siguientes características:
 
 | Característica | Resultado |
 |---|---|
-| Archivo | `curso_s25_corregido_20261211_230531.dump` |
+| Archivo | `biblioteca_s25.dump` |
 | Base de origen | `curso_s25_pruebas` |
-| Tamaño | 76745 bytes |
+| Tamaño | 84673 bytes |
 | Formato | CUSTOM |
 | Compresión | gzip |
-| Entradas TOC | 144 |
-| PostgreSQL | 16.15 |
+| Entradas TOC | 148 |
+| PostgreSQL | 16 |
 | Integridad SHA-256 | Verificada |
 | Exclusión de Git | Verificada |
 
 SHA-256:
 
 ```text
-D30793E13B8D48CAFE51E65617152E5D57A4621D4A868795BF66CB6E210D9586
+1888D0A4A4CDAB4EB9993D4C5C2488DEE0C7938AAC874595CD52FF7B1273B76C
 ```
 
 El respaldo definitivo contiene las funciones de autenticación,
@@ -1411,7 +1436,7 @@ cumpliendo el ejercicio de respaldo y restauración del Hito 5.
 Desde la raíz del repositorio, en PowerShell:
 
 ```powershell
-$nombre = "curso_s25_corregido_20261211_230531.dump"
+$nombre = "biblioteca_s25.dump"
 
 docker compose cp ".\respaldos\$nombre" "postgres:/tmp/$nombre"
 
@@ -1489,17 +1514,17 @@ la base de origen y la base restaurada.
 |---|---:|---:|
 | Libros | 32 | 32 |
 | Ejemplares | 94 | 94 |
-| Usuarios | 20 | 20 |
+| Usuarios (20 lectores + 3 cuentas de prueba) | 23 | 23 |
 | Préstamos | 31 | 31 |
 | Devoluciones | 14 | 14 |
-| Roles funcionales | 2 | 2 |
-| Total de registros de biblioteca | 193 | 193 |
+| Roles funcionales | 4 | 4 |
+| Total de registros de biblioteca | 198 | 198 |
 | Tablas de biblioteca | 6 | 6 |
 | Vistas | 6 | 6 |
-| Funciones | 11 | 11 |
+| Funciones | 15 | 15 |
 | Procedimientos | 2 | 2 |
 | Triggers | 7 | 7 |
-| Rutinas SECURITY DEFINER | 13 | 13 |
+| Rutinas SECURITY DEFINER | 17 | 17 |
 | Inconsistencias de disponibilidad | 0 | 0 |
 | Inconsistencias de estados de préstamos | 0 | 0 |
 | Versión de pgcrypto | 1.3 | 1.3 |
@@ -1522,14 +1547,14 @@ docker compose exec -T postgres psql `
 Resultado:
 
 ```text
-RESULTADO FINAL: 32 DE 32 PRUEBAS SUPERADAS
-Lector: 5 de 5
-Administrador: 7 de 7
-Bibliotecario: 9 de 9
-Auditor: 6 de 6
-API: 5 de 5
-Permitidas: 17 de 17
-Denegadas: 15 de 15
+RESULTADO FINAL: 39 DE 39 PRUEBAS SUPERADAS
+Lector:          7 de 7
+Administrador:   8 de 8
+Bibliotecario:  11 de 11
+Auditor:         7 de 7
+API:             6 de 6
+Permitidas:     20 de 20
+Denegadas:      19 de 19
 Trigger Hito 4: verificado
 Propietario tecnico: verificado
 Registros temporales: revertidos
@@ -1592,7 +1617,7 @@ componentes para las próximas actividades del proyecto:
 - Procedimientos de respaldo y restauración.
 - Programas de prueba de conexión, criptografía y permisos.
 - Matriz documentada de permisos por perfil y objeto.
-- Batería automatizada de 32 casos de prueba de permisos.
+- Batería automatizada de 39 casos de prueba de permisos.
 - Respaldo definitivo restaurado y validado en `copia`.
 
 Cada integrante debe conservar sus datos locales y evitar
@@ -1602,3 +1627,77 @@ de sesión o archivos `.env`.
 La base principal `curso` se conservó sin modificaciones
 durante las pruebas de integración y seguridad de la Parte B.
 Las validaciones se realizaron sobre bases independientes.
+
+## API
+
+La API REST del proyecto (Hito 5, S26) vive en [`api/`](api/) y se conecta al esquema `biblioteca` usando un pool por perfil (`biblio_api`, `biblio_lector`, `biblio_bibliotecario`, `biblio_administrador` y `biblio_auditor`), todos sin privilegios de superusuario.
+
+### Cómo levantarla
+
+Desde la raíz del repositorio (`postgres/`):
+
+```bash
+# 1. Levantar PostgreSQL (en una base nueva ejecuta init/01..07 en orden)
+docker compose up -d postgres
+
+# Si la base ya existía y solo se quiere recargar roles y cuentas de prueba:
+docker compose exec postgres psql -U curso -d curso -f /scripts/roles.sql
+
+# 2. Levantar el servicio Node.js (monta ./api en /usr/src/app, hace npm install y npm run dev)
+docker compose up -d node
+docker compose logs -f node
+```
+
+Si se levanta desde el `entorno-docker` general del curso en lugar de este repositorio, basta con copiar el contenido de `api/` en `entorno-docker/node/proyecto/` y correr en orden:
+
+1. `init/01_esquema.sql`
+2. `scripts/carga-libros.sql`
+3. `scripts/carga-lectores.sql`
+4. `scripts/datos-prueba.sql`
+5. `init/05_programacion.sql`
+6. `scripts/vistas-reportes.sql`
+7. `scripts/roles.sql`
+
+### Documentación y pruebas
+
+- **Documentación interactiva (OpenAPI / Scalar):** `http://localhost:3000/docs`
+- **Especificación OpenAPI JSON:** `http://localhost:3000/openapi.json`
+- **Colección de pruebas:** [`api/pruebas.http`](api/pruebas.http) (VS Code con la extensión REST Client), con casos exitosos y de error (`400`, `401`, `403`, `404`, `409`, `422`) para los cuatro perfiles.
+- **Carpeta de la GUI:** [`api/public/`](api/public/) (servida desde el mismo origen `http://localhost:3000/`).
+
+### Cuentas de prueba
+
+Todas las contraseñas están almacenadas únicamente como hashes bcrypt en `biblioteca.usuario`:
+
+| Perfil | Correo | Contraseña | Rol PostgreSQL |
+|---|---|---|---|
+| `lector` | `valentina.lopez@correo-ejemplo.edu.co` | `1000000003` | `biblio_lector` |
+| `lector` (en mora) | `mariana.gomez@correo-ejemplo.edu.co` | `1000000001` | `biblio_lector` |
+| `bibliotecario` | `bibliotecario@biblioteca.edu.co` | `biblioteca2026` | `biblio_bibliotecario` |
+| `administrador` | `admin@biblioteca.edu.co` | `biblioteca2026` | `biblio_administrador` |
+| `auditor` | `auditor@biblioteca.edu.co` | `biblioteca2026` | `biblio_auditor` |
+
+### Endpoints
+
+| Método | Ruta | Perfil | Qué hace en la base |
+|---|---|---|---|
+| `POST` | `/login` | Público | Consulta `obtener_cuenta_login($1)` con `biblio_api` y verifica con `bcrypt.compare` |
+| `POST` | `/logout` | Público | Elimina el token de sesión en memoria |
+| `GET` | `/libros` | `lector`, `bibliotecario` | `SELECT` parametrizado en `biblioteca.libro` (filtro `?q=`) |
+| `GET` | `/libros/:isbn` | `lector`, `bibliotecario` | `SELECT` en `biblioteca.libro` por ISBN |
+| `POST` | `/libros` | `bibliotecario` | `INSERT` en `biblioteca.libro` (y opcionalmente en `biblioteca.ejemplares`) |
+| `PUT` | `/libros/:isbn` | `bibliotecario` | `UPDATE` de metadatos en `biblioteca.libro` |
+| `DELETE` | `/libros/:isbn` | `bibliotecario` | Baja lógica: pasa ejemplares disponibles a `mantenimiento` (trigger actualiza disponibilidad) |
+| `GET` | `/lectores` | `bibliotecario` | `SELECT` de lectores con `en_mora("PK_id_usuario")` |
+| `POST` | `/lectores` | `bibliotecario` | Hashea con bcrypt y llama a `registrar_lector(...)` |
+| `PUT` | `/lectores/:documento` | `bibliotecario` | Llama a `actualizar_lector(...)` |
+| `DELETE` | `/lectores/:documento` | `bibliotecario` | Baja lógica con `inactivar_lector($1)` |
+| `GET` | `/lectores/:documento/prestamos` | `bibliotecario` | `SELECT` de `prestamo`, `libro` y `devolucion` del lector |
+| `GET` | `/prestamos` | `bibliotecario` | `SELECT` en `prestamo` (filtro `?abiertos=true`) |
+| `POST` | `/prestamos` | `bibliotecario` | `CALL registrar_prestamo($1, $2, $3)` (Hito 4) |
+| `POST` | `/prestamos/:id/devolucion` | `bibliotecario` | `CALL registrar_devolucion($1, $2, $3)` (Hito 4) |
+| `GET` | `/mis-prestamos` | `lector` | `SELECT * FROM historial_lector($1)` usando el ID de la sesión |
+| `GET` | `/reportes/:nombre` | `auditor` | `SELECT *` sobre la vista autorizada (`top-libros`, `lectores-que-mas-leen`, `morosos`, `avisos-mora`) |
+| `GET` | `/cuentas` | `administrador` | `SELECT` de `usuario` y `rol` sin la columna `contrasena` |
+| `POST` | `/cuentas` | `administrador` | Hashea con bcrypt y llama a `crear_cuenta(...)` |
+| `PATCH` | `/cuentas/:id` | `administrador` | Llama a `cambiar_estado_cuenta($1, $2)` |

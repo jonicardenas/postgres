@@ -4,13 +4,13 @@
 -- incluidos, para que el laboratorio no dependa del SQL de cada grupo.
 -- Este script NO crea roles: eso es el laboratorio.
 --
--- Uso (desde entorno-docker/, con este archivo copiado en postgres/scripts/):
+-- Uso (desde postgres/, donde vive docker-compose.yml):
 --   docker compose exec postgres psql -U curso -d curso -f /scripts/S25-salas.sql
 --
 -- Se puede correr cuantas veces se quiera: borra y recrea el esquema "salas"
 -- (y con él los permisos sobre sus objetos). Los roles s25_* NO se borran,
--- porque son del servidor: después de correrlo hay que volver a correr el
--- script de permisos del grupo.
+-- porque son del servidor: después de correrlo hay que volver a correr
+-- scripts/S25-roles.sql.
 -- Para trabajar después sobre estas tablas desde psql o pgAdmin:
 --   SET search_path TO salas;
 

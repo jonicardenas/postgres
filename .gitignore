@@ -16,3 +16,6 @@ S19/S19-esquemas.sql
 
 # Respaldos locales de PostgreSQL (no versionar)
 /respaldos/
+
+# Dependencias de Node.js (viven en volumen Docker o se instalan con npm install)
+node_modules/

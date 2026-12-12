@@ -78,8 +78,10 @@ services:
     ports:
       - "${NODE_PORT:-3000}:3000"
     volumes:
-      - ./node/proyecto:/usr/src/app
+      - ./api:/usr/src/app
       - node_modules:/usr/src/app/node_modules
+      - ./node/proyecto:/usr/src/s25:ro
+      - node_modules:/usr/src/node_modules:ro
       - ./node/docker-entrypoint.sh:/usr/local/bin/docker-entrypoint.sh:ro
     entrypoint: ["sh", "/usr/local/bin/docker-entrypoint.sh"]
     depends_on:
