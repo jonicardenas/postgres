@@ -12,7 +12,7 @@ Jonathan David Borrero Viveros  2520360
 docker-compose.yml              PostgreSQL 16 y pgAdmin
 .env.example                    variables de entorno (se puede copiar a .env, pero no es obligatorio)
 init/01_esquema.sql             esquema `biblioteca` normalizado (3FN / FNBC) y vistas de verificación
-init/02_programacion.sql        funciones, procedimientos y triggers del esquema `biblioteca` (Hito 4)
+init/05_programacion.sql        funciones, procedimientos y triggers del esquema `biblioteca` (Hito 4)
 scripts/carga-libros.sql        carga y validación de libros y ejemplares
 scripts/carga-lectores.sql      carga y validación de lectores
 scripts/datos-prueba.sql        31 préstamos y 14 devoluciones de prueba (S16 / S20)
@@ -307,7 +307,7 @@ docker compose exec postgres psql -U curso -d curso -f /scripts/reportes.sql
 
 ## Lógica en la base de datos (Hito 4 — S22)
 
-La justificación detallada de cada mecanismo está en `s22/documento_s22Hito4.md`. En la tabla siguiente resumimos las funciones, procedimientos y triggers creados en `scripts/programacion.sql` (y en `init/02_programacion.sql` para cuando la base se levanta desde cero):
+La justificación detallada de cada mecanismo está en `s22/documento_s22Hito4.md`. En la tabla siguiente resumimos las funciones, procedimientos y triggers creados en `scripts/programacion.sql` (y en `init/05_programacion.sql` para cuando la base se levanta desde cero):
 
 | Objeto | Tipo | Tabla y evento (para triggers) | Regla que implementa |
 |---|---|---|---|
@@ -329,10 +329,10 @@ La justificación detallada de cada mecanismo está en `s22/documento_s22Hito4.m
 ### Cómo probar la programación y los archivos de `init/`
 
 ```bash
-# 1. Probar que 01_esquema.sql y 02_programacion.sql corren limpios en una base vacía aparte
+# 1. Probar que 01_esquema.sql y 05_programacion.sql corren limpios en una base vacía aparte
 docker compose exec postgres psql -U curso -d curso -c "CREATE DATABASE prueba_init;"
 docker compose exec postgres psql -U curso -d prueba_init -f /docker-entrypoint-initdb.d/01_esquema.sql
-docker compose exec postgres psql -U curso -d prueba_init -f /docker-entrypoint-initdb.d/02_programacion.sql
+docker compose exec postgres psql -U curso -d prueba_init -f /docker-entrypoint-initdb.d/05_programacion.sql
 docker compose exec postgres psql -U curso -d curso -c "DROP DATABASE prueba_init;"
 
 # 2. Crear/actualizar las funciones, procedimientos y triggers en la base curso
@@ -341,7 +341,7 @@ docker compose exec postgres psql -U curso -d curso -f /scripts/programacion.sql
 # 3. Correr la batería de pruebas (casos válidos, casos que deben fallar y vistas de descuadre)
 docker compose exec postgres psql -U curso -d curso -f /scripts/pruebas-programacion.sql
 ```
-## S25: roles, permisos, Node.js y respaldos
+## S25 - Parte A: roles, permisos, Node.js y respaldos (salas)
 
 El laboratorio S25 utiliza el esquema independiente `salas`, basado en las
 reservas de espacios de estudio. No reemplaza el esquema `biblioteca` ni el
@@ -440,3 +440,929 @@ docker compose cp postgres:/tmp/roles_s25.sql ./respaldos/roles_s25.sql
 
 Los archivos de respaldo pueden contener información sensible y no deben
 subirse al repositorio.
+
+## S25 - Parte B (Hito 5): seguridad e integración de biblioteca
+
+### Objetivo
+
+Integrar los hitos anteriores del proyecto de biblioteca mediante
+roles de PostgreSQL, permisos mínimos, autenticación, consultas
+parametrizadas, una API en Node.js y procedimientos de respaldo
+y restauración.
+
+El esquema `salas` desarrollado en la Parte A permanece independiente
+del esquema `biblioteca`.
+
+### 1. Archivos principales
+
+| Archivo | Responsabilidad |
+|---|---|
+| `init/01_esquema.sql` | Esquema relacional de biblioteca |
+| `init/02_carga_libros.sql` | Carga inicial de libros y ejemplares |
+| `init/03_carga_lectores.sql` | Carga inicial de lectores |
+| `init/04_datos_prueba.sql` | Préstamos y devoluciones históricos |
+| `init/05_programacion.sql` | Funciones, procedimientos y triggers |
+| `init/06_vistas_reportes.sql` | Vistas de reportes |
+| `init/07_roles.sql` | Inicialización de roles y permisos |
+| `scripts/roles.sql` | Roles, permisos y funciones de acceso |
+| `scripts/vistas-reportes.sql` | Vistas de consulta para reportes |
+| `node/proyecto/biblioteca-db.js` | Pool de conexiones PostgreSQL |
+| `node/proyecto/biblioteca-api.js` | API HTTP de biblioteca |
+| `node/proyecto/prueba-conexion-s25.js` | Prueba de conexión |
+| `node/proyecto/prueba-crypto-s25.js` | Prueba criptográfica |
+| `node/proyecto/prueba-permisos-s25.js` | Prueba de permisos y consultas |
+| `respaldos/` | Respaldos locales excluidos de Git |
+
+### 2. Inicialización del proyecto
+
+Desde la raíz del repositorio, levantar los servicios:
+
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+El entorno utiliza tres servicios:
+
+- PostgreSQL.
+- Node.js.
+- pgAdmin.
+
+PostgreSQL ejecuta automáticamente los archivos de `init/` en
+orden alfabético cuando inicializa un directorio de datos vacío.
+
+El orden de ejecución es:
+
+1. Crear el esquema relacional.
+2. Cargar los libros y ejemplares.
+3. Cargar los lectores.
+4. Cargar los préstamos y devoluciones históricos.
+5. Crear las funciones, procedimientos y triggers.
+6. Crear las vistas de reportes.
+7. Configurar los roles y permisos.
+
+Este orden permite conservar los escenarios históricos de prueba,
+incluidos los préstamos vencidos y las devoluciones tardías,
+antes de activar las reglas que protegen las operaciones nuevas.
+
+**Importante:** si el directorio `data/` ya contiene una base de
+datos inicializada, los archivos de `init/` no se ejecutan
+automáticamente de nuevo.
+
+No eliminar el directorio `data/` para actualizar una instalación
+existente.
+
+#### Datos iniciales verificados
+
+| Entidad | Cantidad |
+|---|---:|
+| Libros | 32 |
+| Ejemplares | 94 |
+| Lectores | 20 |
+| Préstamos | 31 |
+| Devoluciones | 14 |
+
+Distribución de los préstamos durante la validación inicial:
+
+| Estado | Cantidad |
+|---|---:|
+| Activos | 12 |
+| Devueltos | 14 |
+| Vencidos | 5 |
+| Total | 31 |
+
+También se verificaron dos devoluciones tardías y tres lectores
+en mora durante la validación inicial.
+
+Estos resultados corresponden al momento de las pruebas.
+Los resultados relacionados con fechas pueden variar con el tiempo.
+
+### 3. Reproducción en una base independiente
+
+Para evitar modificar la base principal `curso`, se recomienda
+reproducir el laboratorio en una base de datos independiente.
+
+Crear una base nueva:
+
+```powershell
+docker compose exec -T postgres psql `
+    -U curso `
+    -d postgres `
+    -v ON_ERROR_STOP=1 `
+    -P pager=off `
+    -c "CREATE DATABASE curso_s25_pruebas TEMPLATE template0 ENCODING 'UTF8';"
+```
+
+Si la base ya existe, detener el procedimiento y utilizar otro
+nombre. No eliminar automáticamente una base existente.
+
+Solo después de crear correctamente la base, ejecutar los
+inicializadores en orden:
+
+```powershell
+$archivos = Get-ChildItem .\init -Filter *.sql |
+    Sort-Object Name
+
+foreach ($archivo in $archivos) {
+    docker compose exec -T postgres psql `
+        -U curso `
+        -d curso_s25_pruebas `
+        -v ON_ERROR_STOP=1 `
+        -P pager=off `
+        -f "/docker-entrypoint-initdb.d/$($archivo.Name)"
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Fallo la inicializacion: $($archivo.Name)"
+    }
+}
+```
+
+Si se utiliza un nombre diferente para la base de pruebas,
+reemplazar `curso_s25_pruebas` en los comandos correspondientes.
+
+#### Consideraciones sobre los roles globales
+
+Los roles de PostgreSQL pertenecen al servidor completo y no
+exclusivamente a una base de datos.
+
+La ejecución normal de `scripts/roles.sql` crea los roles
+necesarios si todavía no existen y configura sus atributos
+y contraseñas de desarrollo.
+
+Esto significa que volver a ejecutar la configuración global
+puede modificar las credenciales de roles utilizados por otras
+bases de datos del mismo servidor.
+
+Cuando los roles globales ya existen y solamente se desea
+actualizar los permisos y funciones de una base compatible,
+utilizar:
+
+```powershell
+docker compose exec -T postgres psql `
+    -U curso `
+    -d curso_s25_pruebas `
+    -v ON_ERROR_STOP=1 `
+    -v configurar_roles_globales=off `
+    -P pager=off `
+    --single-transaction `
+    -f /scripts/roles.sql
+```
+
+La variable `configurar_roles_globales=off` evita ejecutar
+la configuración global de los roles.
+
+Esta opción requiere que los roles necesarios ya existan.
+
+### 4. Roles y permisos
+
+Se implementaron seis roles PostgreSQL para separar las
+responsabilidades y aplicar el principio de privilegios mínimos.
+
+| Rol | Responsabilidad |
+|---|---|
+| `biblio_owner` | Propietario técnico de rutinas y vistas, sin inicio de sesión |
+| `biblio_lector` | Consulta de las columnas autorizadas del catálogo |
+| `biblio_bibliotecario` | Gestión de libros, ejemplares, préstamos y devoluciones |
+| `biblio_administrador` | Creación y cambio de estado de cuentas y consultas de diagnóstico |
+| `biblio_auditor` | Consulta de las vistas de reportes autorizadas |
+| `biblio_api` | Conexión de Node.js con privilegios mínimos |
+
+Los roles funcionales no son superusuarios.
+
+El rol `biblio_owner` no puede iniciar sesión y se utiliza
+como propietario técnico de las rutinas y vistas autorizadas.
+
+Los roles de PostgreSQL son diferentes de los roles funcionales
+de las cuentas almacenadas en `biblioteca.rol`.
+
+#### Rol lector
+
+Puede consultar las columnas autorizadas del catálogo.
+
+No puede insertar directamente préstamos, consultar contraseñas
+almacenadas ni modificar las tablas del proyecto.
+
+#### Rol bibliotecario
+
+Puede gestionar la información autorizada de libros y ejemplares,
+consultar los datos necesarios para la operación y ejecutar los
+procedimientos de préstamos y devoluciones.
+
+No puede insertar directamente registros en las tablas de
+préstamos y devoluciones.
+
+Las operaciones deben realizarse mediante los procedimientos
+que aplican las reglas de negocio.
+
+#### Rol administrador
+
+Puede crear cuentas de lectores y bibliotecarios, cambiar
+sus estados y consultar las vistas de diagnóstico autorizadas.
+
+No necesita acceso a las contraseñas almacenadas.
+
+#### Rol auditor
+
+Puede consultar las vistas de reportes autorizadas.
+
+No dispone de acceso directo general a las tablas operativas
+del proyecto.
+
+#### Rol de la API
+
+El rol `biblio_api` puede consultar las siguientes ocho columnas
+de `biblioteca.libro`:
+
+- `PK_id_libro`.
+- `isbn`.
+- `titulo`.
+- `autor`.
+- `categoria`.
+- `editorial`.
+- `anio_publicacion`.
+- `ejemplares_disponibles`.
+
+También puede ejecutar las funciones:
+
+```sql
+biblioteca.autenticar_lector(varchar, varchar)
+biblioteca.lector_activo(integer)
+biblioteca.historial_lector(integer)
+```
+
+No dispone de acceso directo a las tablas de usuarios, préstamos
+y devoluciones ni a las contraseñas almacenadas.
+
+Las funciones privilegiadas utilizan `SECURITY DEFINER`,
+un `search_path` controlado y permisos de ejecución restringidos.
+
+### 5. Funciones, procedimientos y triggers
+
+La programación del Hito 4 se conserva y se integra con
+los permisos del Hito 5.
+
+Las operaciones de préstamos y devoluciones se realizan mediante:
+
+```sql
+biblioteca.registrar_prestamo
+biblioteca.registrar_devolucion
+```
+
+Las operaciones administrativas sobre las cuentas se realizan
+mediante:
+
+```sql
+biblioteca.crear_cuenta
+biblioteca.cambiar_estado_cuenta
+```
+
+Las funciones y triggers mantienen las reglas relacionadas con:
+
+- Validación de préstamos.
+- Disponibilidad de ejemplares.
+- Restricciones asociadas a la mora.
+- Registro de devoluciones.
+- Sincronización de estados.
+- Actualización de ejemplares disponibles.
+
+Se incorporaron bloqueos de filas en las operaciones de
+préstamos y devoluciones para reducir conflictos concurrentes.
+
+No se ha realizado una prueba exhaustiva de concurrencia.
+
+#### Zona horaria
+
+Las operaciones y consultas relacionadas con fechas de negocio
+deben utilizar la zona horaria de Colombia:
+
+```sql
+SET TIME ZONE 'America/Bogota';
+```
+
+Durante las verificaciones iniciales, las vistas de diagnóstico
+de descuadres devolvieron cero registros utilizando esta zona
+horaria.
+
+El paso del tiempo por sí solo no ejecuta un trigger. Los estados
+almacenados que dependen de fechas pueden requerir mecanismos
+adicionales de actualización.
+
+### 6. Autenticación y seguridad
+
+La autenticación de lectores se realiza mediante la función:
+
+```sql
+biblioteca.autenticar_lector(varchar, varchar)
+```
+
+La función comprueba la contraseña utilizando `pgcrypto`
+dentro de PostgreSQL.
+
+La API recibe el resultado de la validación y la información
+necesaria para identificar la cuenta, pero no recibe el hash
+de la contraseña almacenada.
+
+La función anterior `cuenta_para_login` fue eliminada para
+evitar entregar hashes de contraseñas a Node.js.
+
+La función:
+
+```sql
+biblioteca.lector_activo(integer)
+```
+
+permite comprobar el estado actual de una cuenta antes de
+autorizar la consulta de su historial.
+
+La función:
+
+```sql
+biblioteca.historial_lector(integer)
+```
+
+devuelve el historial correspondiente a un lector activo.
+
+Las cuentas pueden encontrarse en los siguientes estados:
+
+- `activo`.
+- `inactivo`.
+- `suspendido`.
+
+Las cuentas inactivas o suspendidas no pueden iniciar sesión
+ni consultar su historial a través de la API.
+
+### 7. API de biblioteca en Node.js
+
+La API se implementó utilizando:
+
+- Node.js.
+- Express.
+- El paquete `pg`.
+- Un pool de conexiones PostgreSQL.
+- Consultas parametrizadas.
+- Tokens de sesión firmados mediante HMAC-SHA256.
+
+Durante el laboratorio se utilizaron las siguientes versiones:
+
+| Componente | Versión |
+|---|---|
+| PostgreSQL | 16.15 |
+| Node.js | 26.15.0 |
+| Express | 5.1.0 |
+| pg | 8.16.3 |
+
+El archivo `biblioteca-db.js` configura el pool de conexiones.
+
+El archivo `biblioteca-api.js` implementa los endpoints,
+la autenticación y el control de acceso.
+
+#### Endpoints disponibles
+
+| Método | Endpoint | Acceso |
+|---|---|---|
+| GET | `/api/salud` | Público |
+| GET | `/api/libros` | Público |
+| GET | `/api/libros?q=Rayuela` | Público |
+| GET | `/api/libros/:isbn` | Público |
+| POST | `/api/login` | Credenciales del lector |
+| GET | `/api/me/historial` | Token Bearer y cuenta activa |
+
+#### Consulta del catálogo
+
+El endpoint `/api/libros` permite consultar el catálogo
+y buscar por título, autor o ISBN.
+
+Ejemplo:
+
+```text
+GET /api/libros?q=Rayuela
+```
+
+También se puede consultar un libro por su ISBN:
+
+```text
+GET /api/libros/9780000000004
+```
+
+Las consultas utilizan parámetros PostgreSQL para evitar
+concatenar directamente las entradas del usuario en el SQL.
+
+#### Inicio de sesión
+
+El endpoint:
+
+```text
+POST /api/login
+```
+
+recibe un objeto JSON con la siguiente estructura:
+
+```json
+{
+    "correo": "lector@correo-ejemplo.edu.co",
+    "contrasena": "contrasena-del-lector"
+}
+```
+
+Los valores anteriores son ilustrativos.
+
+Cuando las credenciales son correctas y la cuenta está activa,
+la API devuelve un token de sesión.
+
+El token tiene una duración de 3600 segundos, equivalente
+a una hora.
+
+#### Consulta del historial
+
+Para consultar el historial se debe enviar el token mediante
+la cabecera HTTP:
+
+```text
+Authorization: Bearer TOKEN_DE_SESION
+```
+
+Endpoint:
+
+```text
+GET /api/me/historial
+```
+
+La identidad del lector se obtiene del token firmado.
+
+La API no utiliza un identificador de usuario enviado como
+parámetro de consulta para determinar el historial autorizado.
+
+Antes de entregar el historial, se verifica que la cuenta
+continúe activa.
+
+#### Códigos de respuesta
+
+| Código HTTP | Significado |
+|---|---|
+| 200 | Operación correcta |
+| 400 | Solicitud o parámetros inválidos |
+| 401 | Credenciales incorrectas o token inválido |
+| 403 | Cuenta no habilitada |
+| 404 | Recurso no encontrado |
+| 500 | Error interno del servidor |
+
+### 8. Iniciar la API de prueba
+
+La API está configurada para impedir conexiones a la base
+principal `curso`.
+
+También exige que la conexión PostgreSQL se realice
+exclusivamente mediante el rol `biblio_api`.
+
+Variables de entorno utilizadas:
+
+| Variable | Propósito |
+|---|---|
+| `PGHOST` | Servidor PostgreSQL |
+| `PGPORT` | Puerto PostgreSQL |
+| `PGDATABASE` | Base de datos |
+| `PGUSER` | Rol de conexión |
+| `PGPASSWORD` | Contraseña de conexión |
+| `PORT` | Puerto HTTP |
+| `SESSION_SECRET` | Secreto de firma de tokens |
+| `NODE_ENV` | Entorno de ejecución |
+
+Desde PowerShell, generar un secreto aleatorio:
+
+```powershell
+$secreto = docker compose exec -T node node -e "process.stdout.write(require('crypto').randomBytes(48).toString('base64url'))"
+
+if ($LASTEXITCODE -ne 0 -or $secreto.Trim().Length -lt 32) {
+    throw "No se pudo generar un secreto valido."
+}
+```
+
+Iniciar la API:
+
+```powershell
+$secreto.Trim() | docker compose exec -T `
+    -e PGDATABASE=curso_s25_pruebas `
+    -e PGUSER=biblio_api `
+    -e PGPASSWORD=dev_api_2026 `
+    -e PORT=3001 `
+    -e NODE_ENV=development `
+    node sh -c 'IFS= read -r SESSION_SECRET; export SESSION_SECRET; exec node biblioteca-api.js'
+```
+
+La contraseña utilizada corresponde exclusivamente al
+laboratorio de desarrollo.
+
+La API utiliza el puerto interno 3001 para no interferir
+con el servidor de S24, que utiliza el puerto 3000.
+
+El puerto 3001 no está publicado adicionalmente en Docker Compose.
+
+Si PowerShell permanece ocupado ejecutando la API, abrir
+otra ventana para realizar las pruebas.
+
+#### Verificar el funcionamiento
+
+```powershell
+@'
+const respuesta = await fetch(
+    'http://127.0.0.1:3001/api/salud'
+);
+
+console.log(respuesta.status);
+console.log(await respuesta.json());
+'@ | docker compose exec -T node node --input-type=module -
+```
+
+Resultado esperado cuando se utiliza la base de pruebas:
+
+```json
+{
+    "estado": "correcto",
+    "base": "curso_s25_pruebas",
+    "rol": "biblio_api",
+    "zona": "America/Bogota"
+}
+```
+
+Para trabajar con la base restaurada, sustituir
+`curso_s25_pruebas` por `curso_s25_restore`.
+
+### 9. Pruebas directas desde Node.js
+
+Se incorporaron tres programas de prueba:
+
+- `prueba-conexion-s25.js`.
+- `prueba-crypto-s25.js`.
+- `prueba-permisos-s25.js`.
+
+Ejecutar desde PowerShell:
+
+```powershell
+$pruebas = @(
+    'prueba-conexion-s25.js',
+    'prueba-crypto-s25.js',
+    'prueba-permisos-s25.js'
+)
+
+foreach ($prueba in $pruebas) {
+    docker compose exec -T `
+        -e PGDATABASE=curso_s25_pruebas `
+        -e PGUSER=biblio_api `
+        -e PGPASSWORD=dev_api_2026 `
+        node node $prueba
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Fallo en $prueba"
+    }
+}
+```
+
+Las pruebas permiten verificar:
+
+- Conexión con el rol `biblio_api`.
+- Base de datos utilizada.
+- Zona horaria.
+- Comprobación criptográfica de contraseñas.
+- Rechazo de contraseñas incorrectas.
+- Acceso a las ocho columnas autorizadas del catálogo.
+- Autenticación sin devolución de hashes.
+- Eliminación de la función anterior de credenciales.
+- Consulta del historial del lector de prueba.
+
+### 10. Resultados de las pruebas de regresión HTTP
+
+Las pruebas HTTP se ejecutaron contra `curso_s25_restore`,
+después de aplicar las correcciones de seguridad.
+
+#### Parte A: endpoints públicos
+
+| Prueba | HTTP esperado | Resultado |
+|---|---:|---|
+| Estado de la API | 200 | Correcto |
+| Catálogo completo | 200 | Correcto |
+| Búsqueda de Rayuela | 200 | Correcto |
+| ISBN existente | 200 | Correcto |
+| ISBN inexistente | 404 | Correcto |
+| Búsqueda demasiado larga | 400 | Correcto |
+| Historial sin token | 401 | Correcto |
+| Historial con token falso | 401 | Correcto |
+| Inyección SQL en búsqueda | 200 | Correcto |
+| Inyección SQL en ISBN | 404 | Correcto |
+
+Resultado: **10/10 pruebas superadas.**
+
+#### Parte B: autenticación
+
+| Prueba | HTTP esperado | Resultado |
+|---|---:|---|
+| Credenciales correctas | 200 | Correcto |
+| Contraseña incorrecta | 401 | Correcto |
+| Correo inexistente | 401 | Correcto |
+| Credenciales vacías | 400 | Correcto |
+| Contraseña ausente | 400 | Correcto |
+| Inyección SQL en login | 401 | Correcto |
+
+Resultado: **6/6 pruebas superadas.**
+
+#### Parte C: historial y tokens
+
+| Prueba | HTTP esperado | Resultado |
+|---|---:|---|
+| Historial autenticado | 200 | Correcto |
+| Intento de consultar otro lector | 200, solo historial propio | Correcto |
+| Identidad del token manipulada | 401 | Correcto |
+| Rol del token manipulado | 401 | Correcto |
+| Firma del token manipulada | 401 | Correcto |
+| Vencimiento del token manipulado | 401 | Correcto |
+| Token incompleto | 401 | Correcto |
+
+Resultado: **7/7 pruebas superadas.**
+
+La prueba de manipulación del vencimiento comprueba la
+integridad de la firma, pero no equivale a una prueba
+de expiración natural del token.
+
+#### Parte D: suspensión e inactivación
+
+| Prueba | HTTP esperado | Resultado |
+|---|---:|---|
+| Login inicial | 200 | Correcto |
+| Historial inicial | 200 | Correcto |
+| Historial con cuenta suspendida | 403 | Correcto |
+| Login con cuenta suspendida | 403 | Correcto |
+| Historial con cuenta inactiva | 403 | Correcto |
+| Login con cuenta inactiva | 403 | Correcto |
+| Historial tras reactivación | 200 | Correcto |
+| Login tras reactivación | 200 | Correcto |
+
+Resultado: **8/8 pruebas superadas.**
+
+Estas pruebas modificaron temporalmente el estado del
+lector de prueba con ID 2 en `curso_s25_restore`.
+
+Al finalizar se verificó que la cuenta había recuperado
+su estado original `activo`.
+
+#### Resumen de resultados HTTP
+
+| Grupo | Superadas |
+|---|---:|
+| Endpoints públicos | 10/10 |
+| Autenticación | 6/6 |
+| Historial y tokens | 7/7 |
+| Suspensión e inactivación | 8/8 |
+| **Total** | **31/31** |
+
+Las baterías HTTP se ejecutaron mediante comandos de laboratorio.
+
+Los tres archivos JavaScript de prueba incluidos en el
+repositorio corresponden a las verificaciones directas de
+conexión, criptografía y permisos.
+
+Adicionalmente, se verificó correctamente la sintaxis de
+los cinco archivos JavaScript nuevos.
+
+### 11. Respaldo y restauración
+
+Los respaldos se almacenan localmente en `respaldos/`.
+
+Este directorio está excluido del repositorio mediante
+`.gitignore`.
+
+#### Crear un respaldo
+
+```powershell
+New-Item -ItemType Directory -Force .\respaldos | Out-Null
+
+$nombre = "curso_s25_$(Get-Date -Format 'yyyyMMdd_HHmmss').dump"
+
+docker compose exec -T postgres pg_dump `
+    -U curso `
+    -d curso_s25_pruebas `
+    -Fc `
+    -f "/tmp/$nombre"
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Fallo la generacion del respaldo."
+}
+```
+
+Copiar el respaldo al equipo local:
+
+```powershell
+docker compose cp "postgres:/tmp/$nombre" ".\respaldos\$nombre"
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Fallo la copia del respaldo."
+}
+```
+
+#### Inspeccionar el respaldo
+
+```powershell
+docker compose exec -T postgres pg_restore `
+    --list "/tmp/$nombre"
+```
+
+#### Verificar la integridad
+
+```powershell
+$hashContenedor = docker compose exec -T postgres sha256sum "/tmp/$nombre"
+
+if ($LASTEXITCODE -ne 0) {
+    throw "No se pudo calcular el hash del respaldo."
+}
+
+$hashOrigen = ($hashContenedor -split '\s+')[0]
+
+$hashLocal = (
+    Get-FileHash ".\respaldos\$nombre" -Algorithm SHA256
+).Hash
+
+if ($hashOrigen -ne $hashLocal) {
+    throw "Los hashes del respaldo no coinciden."
+}
+
+Write-Host "CORRECTO: respaldo copiado sin alteraciones."
+```
+
+#### Restaurar en una base independiente
+
+Los roles globales requeridos deben existir previamente.
+
+Crear una base nueva y vacía:
+
+```powershell
+docker compose exec -T postgres psql `
+    -U curso `
+    -d postgres `
+    -v ON_ERROR_STOP=1 `
+    -P pager=off `
+    -c "CREATE DATABASE curso_s25_restore TEMPLATE template0 ENCODING 'UTF8';"
+
+if ($LASTEXITCODE -ne 0) {
+    throw "No se creo la base de restauracion."
+}
+```
+
+Si la base ya existe, utilizar otro nombre. No eliminar
+automáticamente la base existente.
+
+Si el respaldo solamente está disponible en el equipo local,
+copiarlo primero al contenedor:
+
+```powershell
+docker compose cp ".\respaldos\$nombre" "postgres:/tmp/$nombre"
+```
+
+Restaurar el respaldo:
+
+```powershell
+docker compose exec -T postgres pg_restore `
+    -U curso `
+    -d curso_s25_restore `
+    --exit-on-error `
+    --single-transaction `
+    "/tmp/$nombre"
+```
+
+#### Verificar los datos restaurados
+
+```powershell
+@'
+SET TIME ZONE 'America/Bogota';
+
+SELECT 'libro' AS tabla, COUNT(*) AS registros
+FROM biblioteca.libro
+UNION ALL
+SELECT 'ejemplares', COUNT(*)
+FROM biblioteca.ejemplares
+UNION ALL
+SELECT 'usuario', COUNT(*)
+FROM biblioteca.usuario
+UNION ALL
+SELECT 'prestamo', COUNT(*)
+FROM biblioteca.prestamo
+UNION ALL
+SELECT 'devolucion', COUNT(*)
+FROM biblioteca.devolucion;
+'@ | docker compose exec -T postgres psql `
+    -U curso `
+    -d curso_s25_restore `
+    -v ON_ERROR_STOP=1 `
+    -P pager=off
+```
+
+#### Respaldo de roles globales
+
+`pg_dump` conserva los objetos, datos, propietarios y permisos
+de la base de datos, pero no crea los roles globales del servidor.
+
+Si se requiere conservar los roles por separado:
+
+```powershell
+$nombreRoles = "roles_s25_$(Get-Date -Format 'yyyyMMdd_HHmmss').sql"
+
+docker compose exec -T postgres pg_dumpall `
+    -U curso `
+    --roles-only `
+    -f "/tmp/$nombreRoles"
+
+docker compose cp "postgres:/tmp/$nombreRoles" ".\respaldos\$nombreRoles"
+```
+
+Estos archivos pueden contener hashes de contraseñas y otra
+información sensible.
+
+No deben publicarse en GitHub.
+
+#### Evidencia del respaldo definitivo
+
+Durante el desarrollo se realizó una restauración completa
+del respaldo inicial de `curso_s25_pruebas` en
+`curso_s25_restore`.
+
+Posteriormente se actualizaron las funciones y permisos
+de ambas bases de datos de prueba.
+
+El respaldo definitivo de la versión corregida presenta
+las siguientes características:
+
+| Característica | Resultado |
+|---|---|
+| Archivo | `curso_s25_corregido_20261211_230531.dump` |
+| Base de origen | `curso_s25_pruebas` |
+| Tamaño | 76745 bytes |
+| Formato | CUSTOM |
+| Compresión | gzip |
+| Entradas TOC | 144 |
+| PostgreSQL | 16.15 |
+| Integridad SHA-256 | Verificada |
+| Exclusión de Git | Verificada |
+
+SHA-256:
+
+```text
+D30793E13B8D48CAFE51E65617152E5D57A4621D4A868795BF66CB6E210D9586
+```
+
+El respaldo definitivo contiene las funciones de autenticación,
+consulta de historial, verificación de cuentas activas,
+administración de cuentas y los procedimientos de préstamos
+y devoluciones con sus permisos correspondientes.
+
+Se verificaron su estructura y su integridad durante la
+transferencia. No se realizó una restauración completa
+adicional de este archivo específico.
+
+### 12. Alcance y limitaciones de seguridad
+
+Esta implementación corresponde a un laboratorio académico.
+
+No debe considerarse una configuración lista para producción.
+
+Limitaciones identificadas:
+
+- Las contraseñas de PostgreSQL son exclusivamente de desarrollo.
+- Las contraseñas iniciales de los lectores se derivan del documento.
+- No se ha implementado TLS.
+- No se ha implementado limitación de intentos de autenticación.
+- Los tokens no disponen de un mecanismo de revocación permanente.
+- Una cuenta reactivada puede volver a utilizar un token no vencido.
+- El control de identidad del lector se realiza en la API HTTP.
+- El rol técnico `biblio_api` puede invocar la función de historial
+  con otros identificadores de lectores activos. No existe
+  aislamiento individual por lector a nivel de conexión PostgreSQL.
+- Las vistas de auditoría autorizadas pueden contener datos personales.
+- No se ha realizado una prueba exhaustiva de concurrencia.
+- No se ha realizado una auditoría integral de seguridad.
+
+Los resultados obtenidos demuestran el comportamiento correcto
+de los escenarios evaluados durante el laboratorio, pero no
+garantizan la ausencia de otras vulnerabilidades.
+
+### 13. Continuidad hacia S26
+
+La implementación del Hito 5 deja disponibles los siguientes
+componentes para las próximas actividades del proyecto:
+
+- Esquema relacional normalizado.
+- Carga inicial de datos.
+- Funciones, procedimientos y triggers.
+- Vistas de reportes.
+- Roles y permisos PostgreSQL.
+- Autenticación mediante contraseñas verificadas en PostgreSQL.
+- API de biblioteca en Node.js.
+- Consultas parametrizadas.
+- Consulta autenticada del historial.
+- Control de acceso según el estado de las cuentas.
+- Procedimientos de respaldo y restauración.
+- Programas de prueba de conexión, criptografía y permisos.
+
+Cada integrante debe conservar sus datos locales y evitar
+publicar archivos de respaldo, contraseñas reales, secretos
+de sesión o archivos `.env`.
+
+La base principal `curso` se conservó sin modificaciones
+durante las pruebas de integración y seguridad de la Parte B.
+Las validaciones se realizaron sobre bases independientes.
