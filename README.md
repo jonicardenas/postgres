@@ -36,6 +36,7 @@ scripts/datos/                  CSV semilla, CSV con errores y nuestros CSV prop
 node/proyecto/                  scripts Node.js de S24 y S25 (montados en `/usr/src/s25` del contenedor `node`)
 S20/documento_s20.md            documento de normalización del Hito 3 (antes y después)
 s22/documento_s22Hito4.md       documento de selección y diseño de procedimientos y triggers (Hito 4)
+S25/S25-respuestas.md           respuestas de S25 Parte A (A4–A6) y resumen del Hito 5
 assets/                         evidencias y salidas de verificación de los reportes y del Hito 4
 api/                            API REST del proyecto (Hito 5 / S26) montada en `/usr/src/app` con OpenAPI y `pruebas.http`
 ```
@@ -367,6 +368,7 @@ esquema `reservas` de S22.
 - `scripts/S25-roles.sql`: creación idempotente de roles y asignación de permisos.
 - `scripts/S25-pruebas.sql`: pruebas de permisos y comportamiento de los roles.
 - `node/proyecto/probar-roles.js`: pruebas de conexión desde Node.js con tres perfiles.
+- `S25/S25-respuestas.md`: respuestas a las preguntas de análisis A4(a–c), A5(a–c) y A6(a–c).
 - `respaldos/`: respaldos locales, excluidos del repositorio.
 
 ### Orden de ejecución
@@ -408,7 +410,7 @@ perfil. No utiliza el superusuario `curso` para las conexiones de prueba.
 docker compose exec node node /usr/src/s25/probar-roles.js
 ```
 
-Con la base recién cargada reproduce la salida de referencia de A5:
+Con la base recién cargada reproduce el comportamiento esperado de A5:
 `s25_estudiante` crea la reserva del viernes 15:00–16:00 (la agenda pasa de 9 a 10 filas),
 `s25_coordinacion` recibe `[P0001]` por el cruce en el mismo horario y `s25_auditor` solo
 accede a `uso_salas`. Para repetir la corrida desde cero, recargar `S25-salas.sql` y `S25-roles.sql`.
@@ -652,11 +654,11 @@ responsabilidades y aplicar el principio de privilegios mínimos.
 | Rol | Responsabilidad |
 |---|---|
 | `biblio_owner` | Propietario técnico de rutinas y vistas, sin inicio de sesión |
-| `biblio_lector` | Consulta de las columnas autorizadas del catálogo |
-| `biblio_bibliotecario` | Gestión de libros, ejemplares, préstamos y devoluciones |
+| `biblio_lector` | Consulta de las columnas autorizadas del catálogo y de su propio historial (`historial_lector`) |
+| `biblio_bibliotecario` | Gestión de libros, ejemplares, lectores (vía funciones controladas), préstamos y devoluciones |
 | `biblio_administrador` | Creación y cambio de estado de cuentas y consultas de diagnóstico |
 | `biblio_auditor` | Consulta de las vistas de reportes autorizadas |
-| `biblio_api` | Conexión de Node.js con privilegios mínimos |
+| `biblio_api` | Conexión de Node.js para autenticación (`obtener_cuenta_login`) y pruebas S25 con privilegios mínimos |
 
 Los roles funcionales no son superusuarios.
 
@@ -668,21 +670,25 @@ de las cuentas almacenadas en `biblioteca.rol`.
 
 #### Rol lector
 
-Puede consultar las columnas autorizadas del catálogo.
+Puede consultar las columnas autorizadas del catálogo y ejecutar
+`biblioteca.historial_lector(integer)` (en la API REST el identificador
+sale siempre de la sesión autenticada en `GET /mis-prestamos`).
 
 No puede insertar directamente préstamos, consultar contraseñas
-almacenadas ni modificar las tablas del proyecto.
+almacenadas, ejecutar `obtener_cuenta_login` ni modificar las tablas del proyecto.
 
 #### Rol bibliotecario
 
 Puede gestionar la información autorizada de libros y ejemplares,
-consultar los datos necesarios para la operación y ejecutar los
-procedimientos de préstamos y devoluciones.
+consultar los datos necesarios para la operación, administrar lectores
+mediante las funciones controladas (`registrar_lector`, `actualizar_lector`,
+`inactivar_lector`, `en_mora`) y ejecutar los procedimientos de préstamos
+y devoluciones.
 
 No puede insertar directamente registros en las tablas de
-préstamos y devoluciones.
+préstamos, devoluciones ni usuarios, ni leer hashes de contraseñas.
 
-Las operaciones deben realizarse mediante los procedimientos
+Las operaciones deben realizarse mediante los procedimientos y funciones
 que aplican las reglas de negocio.
 
 #### Rol administrador
@@ -1223,14 +1229,19 @@ También se verificó:
 - Uso de `SECURITY DEFINER` en las rutinas del proyecto.
 - Reversión de los registros temporales.
 
-La batería completa se ejecutó satisfactoriamente en
-`curso_s25_pruebas` y en la base restaurada `copia`.
+En las pruebas iniciales de S25 la batería base (32 casos) se ejecutó
+en `curso_s25_pruebas` y en la base restaurada `copia`:
 
-| Base de datos | Casos superados | Código de salida |
+| Base de datos | Casos superados (S25 base) | Código de salida |
 |---|---:|---:|
 | `curso_s25_pruebas` | 32/32 | 0 |
 | `copia` | 32/32 | 0 |
 | **Total de ejecuciones exitosas de casos** | **64/64** | |
+
+Con las 7 pruebas adicionales de S26 (`obtener_cuenta_login`, `historial_lector`
+para `biblio_lector`, `en_mora` y las funciones de gestión de lectores),
+`scripts/pruebas-permisos.sql` cubre **39 casos** (`20` permitidos y `19` denegados),
+superados igualmente en `curso_s25_pruebas` y `copia`.
 
 Estas pruebas complementan las pruebas directas de conexión
 desde Node.js y las 31 pruebas de regresión HTTP.
@@ -1398,8 +1409,9 @@ del respaldo inicial de `curso_s25_pruebas` en
 Posteriormente se actualizaron las funciones y permisos
 de ambas bases de datos de prueba.
 
-El respaldo definitivo de la versión corregida presenta
-las siguientes características:
+El respaldo inicial de S25 presenta las siguientes características
+(al volver a ejecutar `pg_dump` tras agregar las funciones de S26 se incluyen
+además las 4 funciones auxiliares de la API y las 3 cuentas de prueba):
 
 | Característica | Resultado |
 |---|---|
@@ -1701,3 +1713,13 @@ Todas las contraseñas están almacenadas únicamente como hashes bcrypt en `bib
 | `GET` | `/cuentas` | `administrador` | `SELECT` de `usuario` y `rol` sin la columna `contrasena` |
 | `POST` | `/cuentas` | `administrador` | Hashea con bcrypt y llama a `crear_cuenta(...)` |
 | `PATCH` | `/cuentas/:id` | `administrador` | Llama a `cambiar_estado_cuenta($1, $2)` |
+
+### Checkpoint del Hito 5 (rúbrica)
+
+| Criterio (rúbrica del Hito 5) | Dónde queda en este repositorio | Estado |
+|---|---|---|
+| Roles de PostgreSQL por perfil con privilegios mínimos | [`scripts/roles.sql`](scripts/roles.sql), [`scripts/matriz-permisos.md`](scripts/matriz-permisos.md), [`scripts/pruebas-permisos.sql`](scripts/pruebas-permisos.sql), [`api/src/db.js`](api/src/db.js) | 4 perfiles + autenticador `biblio_api` + propietario `biblio_owner` (`NOLOGIN`); ninguno es superusuario (`verificarConexiones()` al arranque) |
+| Login con contraseñas hasheadas | `biblioteca.usuario`, [`scripts/roles.sql`](scripts/roles.sql), [`api/src/auth.js`](api/src/auth.js) | Solo hashes bcrypt (`$2...`) en BD; `POST /login` usa `obtener_cuenta_login` vía `biblio_api` + `bcrypt.compare`; ningún perfil lee hashes |
+| La API cubre el CRUD principal | [`api/src/rutas/`](api/src/rutas/), [`api/pruebas.http`](api/pruebas.http) | Libros (CRUD + baja), lectores (CRUD + baja + historial), préstamos y devoluciones (procedimientos Hito 4), 4 reportes (lista blanca), cuentas (admin) y `/mis-prestamos` (ID de sesión) |
+| Documentación OpenAPI | [`api/src/openapi.js`](api/src/openapi.js), `/docs`, `/openapi.json` | Todas las rutas documentadas con `@openapi`, esquemas y respuestas de error (`400`, `401`, `403`, `404`, `409`, `422`) |
+| Toda comunicación pasa por la API | [`api/public/`](api/public/) | La GUI se sirve desde el mismo origen sin credenciales de PostgreSQL |

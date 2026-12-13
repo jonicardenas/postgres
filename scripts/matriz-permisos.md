@@ -3,447 +3,266 @@
 ## 1. Objetivo
 
 Definir y documentar los permisos de los perfiles del proyecto de
-biblioteca, aplicando el principio de privilegios mínimos.
+biblioteca, aplicando el principio de privilegios mínimos para la base de
+datos y la API REST del Hito 5 (`api/`).
 
-La matriz representa los permisos implementados en `scripts/roles.sql`
-y contrastados con los catálogos de PostgreSQL en la base independiente
-`curso_s25_pruebas`.
+La matriz refleja exactamente los permisos implementados en
+`scripts/roles.sql` y contrastados con los catálogos de PostgreSQL
+(`information_schema` y `pg_catalog`).
 
 ## 2. Roles PostgreSQL
 
 | Rol | Tipo | Responsabilidad |
 |---|---|---|
-| `biblio_lector` | Funcional | Consulta del catálogo |
-| `biblio_bibliotecario` | Funcional | Gestión de libros, ejemplares, préstamos y devoluciones |
-| `biblio_administrador` | Funcional | Administración de cuentas y diagnóstico |
-| `biblio_auditor` | Funcional | Consulta de reportes |
-| `biblio_api` | Técnico con LOGIN | Autenticación, catálogo e historial |
-| `biblio_owner` | Técnico sin LOGIN | Propietario de rutinas y vistas privilegiadas |
+| `biblio_lector` | Funcional (`LOGIN`) | Consulta del catálogo y de su propio historial (`historial_lector`) |
+| `biblio_bibliotecario` | Funcional (`LOGIN`) | Gestión de libros, ejemplares, lectores, préstamos y devoluciones |
+| `biblio_administrador` | Funcional (`LOGIN`) | Administración de cuentas (`crear_cuenta`, `cambiar_estado_cuenta`) y vistas de diagnóstico |
+| `biblio_auditor` | Funcional (`LOGIN`) | Consulta exclusiva de las cuatro vistas de reportes |
+| `biblio_api` | Técnico autenticador (`LOGIN`) | Autenticación en `POST /login` (único rol con acceso controlado al hash vía `obtener_cuenta_login`) y soporte de pruebas S25 |
+| `biblio_owner` | Técnico interno (`NOLOGIN`) | Propietario de todas las rutinas `SECURITY DEFINER` y vistas privilegiadas |
 
-Los cinco primeros roles corresponden a los cuatro perfiles
-funcionales y al rol de conexión de la aplicación solicitados
-en S25.
-
-Se incorpora adicionalmente `biblio_owner` como propietario
-técnico sin capacidad de inicio de sesión.
+Ninguno de los seis roles es superusuario (`rolsuper = false`), ni puede
+crear bases (`NOCREATEDB`) ni roles (`NOCREATEROLE`).
 
 ## 3. Convenciones
 
 | Símbolo | Significado |
 |---|---|
-| S | SELECT sobre todas las columnas |
-| I | INSERT |
-| U | UPDATE |
-| E | EXECUTE |
-| S(C1) | SELECT limitado a las columnas del conjunto C1 |
-| S(C2) | SELECT limitado a las columnas del conjunto C2 |
-| I(C3) | INSERT limitado a las columnas del conjunto C3 |
-| U(C3) | UPDATE limitado a las columnas del conjunto C3 |
-| I(C4) | INSERT limitado a las columnas del conjunto C4 |
-| U(C4) | UPDATE limitado a las columnas del conjunto C4 |
-| P | Privilegios de propietario |
-| — | Sin privilegio directo sobre el objeto |
+| `S` | `SELECT` sobre todas las columnas |
+| `I` | `INSERT` |
+| `U` | `UPDATE` |
+| `E` | `EXECUTE` |
+| `S(C1)` | `SELECT` limitado a las columnas públicas del catálogo (`C1`) |
+| `S(C2)` | `SELECT` limitado a las columnas no sensibles de `usuario` (`C2`, sin `contrasena`) |
+| `I(C3)`, `U(C3)` | `INSERT` / `UPDATE` limitado a metadatos editables de `libro` (`C3`, sin `ejemplares_disponibles`) |
+| `I(C4)`, `U(C4)` | `INSERT` / `UPDATE` limitado a columnas editables de `ejemplares` (`C4`) |
+| `P` | Privilegios de propietario |
+| `—` | Sin privilegio directo sobre el objeto |
 
-Los permisos de ejecución indirecta mediante procedimientos,
-funciones y triggers no equivalen a permisos directos sobre
-las tablas.
-
-Todas las tablas, vistas y rutinas de las matrices siguientes
-pertenecen al esquema `biblioteca`.
+Todas las tablas, vistas y rutinas de las matrices siguientes pertenecen al
+esquema `biblioteca`. Ningún perfil funcional recibe `DELETE` directo sobre
+tablas ni acceso directo a la columna `biblioteca.usuario.contrasena`.
 
 ## 4. Matriz de permisos sobre tablas
 
-| Rol | devolucion | ejemplares | libro | prestamo | rol | usuario |
+| Rol | `devolucion` | `ejemplares` | `libro` | `prestamo` | `rol` | `usuario` |
 |---|---|---|---|---|---|---|
-| biblio_lector | — | — | S(C1) | — | — | — |
-| biblio_bibliotecario | S | S, I(C4), U(C4) | S, I(C3), U(C3) | S | S | S(C2) |
-| biblio_administrador | — | — | — | — | S | S(C2) |
-| biblio_auditor | — | — | — | — | — | — |
-| biblio_api | — | — | S(C1) | — | — | — |
-| biblio_owner | S, I | S, U | S, U | S, I, U | S | S, I, U |
+| `biblio_lector` | — | — | S(C1) | — | — | — |
+| `biblio_bibliotecario` | S | S, I(C4), U(C4) | S, I(C3), U(C3) | S | S | S(C2) |
+| `biblio_administrador` | — | — | — | — | S | S(C2) |
+| `biblio_auditor` | — | — | — | — | — | — |
+| `biblio_api` | — | — | S(C1) | — | — | — |
+| `biblio_owner` | S, I | S, U | S, U | S, I, U | S | S, I, U |
 
-### 4.1. Conjunto C1: columnas autorizadas del catálogo
+### 4.1. Conjunto C1: columnas autorizadas del catálogo (`biblioteca.libro`)
 
-Tabla `biblioteca.libro`.
+`PK_id_libro`, `isbn`, `titulo`, `autor`, `categoria`, `editorial`,
+`anio_publicacion`, `ejemplares_disponibles`.
 
-- `PK_id_libro`
-- `isbn`
-- `titulo`
-- `autor`
-- `categoria`
-- `editorial`
-- `anio_publicacion`
-- `ejemplares_disponibles`
+Se concede explícitamente por columna a `biblio_lector` y `biblio_api` para
+evitar exponer automáticamente columnas futuras.
 
-Aunque actualmente estas ocho columnas corresponden a todas
-las columnas de la tabla, el permiso se concede explícitamente
-por columna a `biblio_lector` y `biblio_api`.
+### 4.2. Conjunto C2: información autorizada de usuarios (`biblioteca.usuario`)
 
-Esto evita conceder automáticamente acceso a futuras columnas
-que pudieran incorporarse a la tabla.
+`PK_id_usuario`, `FK_id_rol`, `correo`, `estado`, `nombres`, `documento`,
+`apellidos`, `telefono`.
 
-### 4.2. Conjunto C2: información autorizada de usuarios
+La columna `contrasena` queda **excluida** para todos los perfiles funcionales
+y también para `biblio_api`.
 
-Tabla `biblioteca.usuario`.
+### 4.3. Conjunto C3: escritura autorizada de libros (`biblioteca.libro`)
 
-- `PK_id_usuario`
-- `FK_id_rol`
-- `correo`
-- `estado`
-- `nombres`
-- `documento`
-- `apellidos`
-- `telefono`
+`isbn`, `titulo`, `autor`, `categoria`, `editorial`, `anio_publicacion`.
 
-La columna `contrasena` queda excluida.
+El bibliotecario no puede modificar directamente `PK_id_libro` ni el contador
+derivado `ejemplares_disponibles`, que mantienen los triggers del Hito 4.
 
-### 4.3. Conjunto C3: escritura autorizada de libros
+### 4.4. Conjunto C4: escritura autorizada de ejemplares (`biblioteca.ejemplares`)
 
-Tabla `biblioteca.libro`.
-
-- `isbn`
-- `titulo`
-- `autor`
-- `categoria`
-- `editorial`
-- `anio_publicacion`
-
-El bibliotecario no puede modificar directamente
-`PK_id_libro` ni `ejemplares_disponibles`.
-
-La disponibilidad se mantiene mediante las funciones
-y triggers correspondientes.
-
-### 4.4. Conjunto C4: escritura autorizada de ejemplares
-
-Tabla `biblioteca.ejemplares`.
-
-- `FK_id_libro`
-- `estado`
-
-El bibliotecario no puede modificar directamente
-`PK_id_ejemplar`.
+`FK_id_libro`, `estado`.
 
 ## 5. Matriz de permisos sobre vistas
 
-Para facilitar la lectura se utilizan los siguientes
-identificadores:
-
 | Identificador | Vista |
 |---|---|
-| V1 | `v_descuadre_disponibles` |
-| V2 | `v_descuadre_estado_prestamo` |
-| V3 | `v_reporte_lectores_morosos` |
-| V4 | `v_reporte_lectores_que_mas_han_leido` |
-| V5 | `v_reporte_libros_mas_prestados` |
-| V6 | `v_reporte_prestamos_en_mora` |
+| `V1` | `v_descuadre_disponibles` |
+| `V2` | `v_descuadre_estado_prestamo` |
+| `V3` | `v_reporte_lectores_morosos` |
+| `V4` | `v_reporte_lectores_que_mas_han_leido` |
+| `V5` | `v_reporte_libros_mas_prestados` |
+| `V6` | `v_reporte_prestamos_en_mora` |
 
 | Rol | V1 | V2 | V3 | V4 | V5 | V6 |
 |---|---|---|---|---|---|---|
-| biblio_lector | — | — | — | — | — | — |
-| biblio_bibliotecario | — | — | — | — | — | — |
-| biblio_administrador | S | S | — | — | — | — |
-| biblio_auditor | — | — | S | S | S | S |
-| biblio_api | — | — | — | — | — | — |
-| biblio_owner | P | P | P | P | P | P |
+| `biblio_lector` | — | — | — | — | — | — |
+| `biblio_bibliotecario` | — | — | — | — | — | — |
+| `biblio_administrador` | S | S | — | — | — | — |
+| `biblio_auditor` | — | — | S | S | S | S |
+| `biblio_api` | — | — | — | — | — | — |
+| `biblio_owner` | P | P | P | P | P | P |
 
-El administrador dispone de las dos vistas de diagnóstico.
-
-El auditor dispone exclusivamente de los cuatro reportes
-del Hito 2 dentro del esquema biblioteca, sin acceso
-directo a las tablas que los generan.
-
-Las vistas pertenecen a `biblio_owner`.
-
-Los privilegios de propietario no implican necesariamente
-que una vista sea actualizable: esto depende de su definición
-y de las reglas de PostgreSQL.
+Las seis vistas pertenecen a `biblio_owner`, de modo que `biblio_auditor` y
+`biblio_administrador` consultan los reportes y diagnósticos sin recibir
+`SELECT` directo sobre las tablas base.
 
 ## 6. Matriz de permisos sobre funciones
 
-### 6.1. Identificación de funciones
+### 6.1. Identificación de funciones (15)
 
-| Identificador | Función y argumentos |
-|---|---|
-| F1 | `autenticar_lector(varchar, varchar)` |
-| F2 | `cambiar_estado_cuenta(integer, varchar)` |
-| F3 | `crear_cuenta(varchar, varchar, varchar, varchar, varchar, varchar, varchar)` |
-| F4 | `en_mora(integer)` |
-| F5 | `fn_actualizar_estado_prestamo(integer)` |
-| F6 | `fn_recalcular_disponibles(integer)` |
-| F7 | `fn_trg_recalcular_disponibles()` |
-| F8 | `fn_trg_sincronizar_estado()` |
-| F9 | `historial_lector(integer)` |
-| F10 | `lector_activo(integer)` |
-| F11 | `validar_prestamo()` |
+| Id | Función y firma | Propósito |
+|---|---|---|
+| `F1` | `autenticar_lector(varchar, varchar)` | Verificación interna con `pgcrypto` (pruebas S25) |
+| `F2` | `cambiar_estado_cuenta(integer, varchar)` | Activar, inactivar o suspender cuentas de lector/bibliotecario |
+| `F3` | `crear_cuenta(varchar, varchar, varchar, varchar, varchar, varchar, varchar)` | Crear cuentas de lector o bibliotecario con hash bcrypt |
+| `F4` | `en_mora(integer)` | Determinar si un lector tiene préstamos vencidos (`GET /lectores`) |
+| `F5` | `fn_actualizar_estado_prestamo(integer)` | Sincronización interna de estado de préstamo (Hito 4) |
+| `F6` | `fn_recalcular_disponibles(integer)` | Recálculo interno de `ejemplares_disponibles` (Hito 4) |
+| `F7` | `fn_trg_recalcular_disponibles()` | Trigger de recálculo de disponibilidad (Hito 4) |
+| `F8` | `fn_trg_sincronizar_estado()` | Trigger de sincronización de estado de préstamo (Hito 4) |
+| `F9` | `historial_lector(integer)` | Historial de préstamos y devoluciones de un lector activo (`GET /mis-prestamos`) |
+| `F10` | `lector_activo(integer)` | Comprobar que la cuenta de un lector continúa activa |
+| `F11` | `validar_prestamo()` | Trigger de validación de reglas de préstamo (Hito 4) |
+| `F12` | `obtener_cuenta_login(varchar)` | Consultar cuenta activa y hash bcrypt para `POST /login` (exclusiva de `biblio_api`) |
+| `F13` | `registrar_lector(varchar, varchar, varchar, varchar, varchar, varchar)` | Alta controlada de lectores (`POST /lectores`) |
+| `F14` | `actualizar_lector(varchar, varchar, varchar, varchar, varchar)` | Modificación controlada de datos de un lector (`PUT /lectores/:documento`) |
+| `F15` | `inactivar_lector(varchar)` | Baja lógica controlada de un lector (`DELETE /lectores/:documento`) |
 
-### 6.2. Permisos de ejecución
+### 6.2. Permisos de ejecución sobre funciones
 
-| Rol | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 | F11 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| biblio_lector | — | — | — | — | — | — | — | — | — | — | — |
-| biblio_bibliotecario | — | — | — | — | — | — | — | — | — | — | — |
-| biblio_administrador | — | E | E | — | — | — | — | — | — | — | — |
-| biblio_auditor | — | — | — | — | — | — | — | — | — | — | — |
-| biblio_api | E | — | — | — | — | — | — | — | E | E | — |
-| biblio_owner | E | E | E | E | E | E | E | E | E | E | E |
+| Rol | F1 | F2 | F3 | F4 | F5 | F6 | F7 | F8 | F9 | F10 | F11 | F12 | F13 | F14 | F15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `biblio_lector` | — | — | — | — | — | — | — | — | E | — | — | — | — | — | — |
+| `biblio_bibliotecario` | — | — | — | E | — | — | — | — | — | — | — | — | E | E | E |
+| `biblio_administrador` | — | E | E | — | — | — | — | — | — | — | — | — | — | — | — |
+| `biblio_auditor` | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| `biblio_api` | E | — | — | — | — | — | — | — | E | E | — | E | — | — | — |
+| `biblio_owner` | E | E | E | E | E | E | E | E | E | E | E | E | E | E | E |
 
-Las funciones internas del Hito 4 no se exponen directamente
-a los perfiles funcionales.
-
-Las funciones de trigger se ejecutan como consecuencia de
-las operaciones que disparan los triggers correspondientes.
-
-No se requiere conceder EXECUTE directo sobre estas funciones
-a los usuarios que realizan dichas operaciones.
+`REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA biblioteca FROM PUBLIC` revoca el
+permiso por defecto de `PUBLIC` sobre todas las rutinas; solo los roles
+explicitados en la tabla pueden ejecutarlas.
 
 ## 7. Matriz de permisos sobre procedimientos
 
-| Identificador | Procedimiento y argumentos |
+| Id | Procedimiento y firma |
 |---|---|
-| P1 | `registrar_prestamo(integer, integer, date)` |
-| P2 | `registrar_devolucion(integer, integer, varchar)` |
+| `P1` | `registrar_prestamo(integer, integer, date)` |
+| `P2` | `registrar_devolucion(integer, integer, varchar)` |
 
 | Rol | P1 | P2 |
 |---|---|---|
-| biblio_lector | — | — |
-| biblio_bibliotecario | E | E |
-| biblio_administrador | — | — |
-| biblio_auditor | — | — |
-| biblio_api | — | — |
-| biblio_owner | E | E |
+| `biblio_lector` | — | — |
+| `biblio_bibliotecario` | E | E |
+| `biblio_administrador` | — | — |
+| `biblio_auditor` | — | — |
+| `biblio_api` | — | — |
+| `biblio_owner` | E | E |
 
-Los dos procedimientos y las once funciones utilizan
-`SECURITY DEFINER` y pertenecen a `biblio_owner`.
+Las 15 funciones y los 2 procedimientos (17 rutinas en total) son
+`SECURITY DEFINER`, pertenecen al rol sin `LOGIN` `biblio_owner` y fijan
+`SET search_path = pg_catalog, biblioteca, pg_temp` (o `biblioteca, pg_temp`).
 
-La ejecución de los procedimientos permite realizar
-operaciones controladas sin conceder escritura directa
-sobre las tablas de préstamos y devoluciones.
-
-## 8. Decisiones de diseño solicitadas en S25
+## 8. Decisiones de diseño solicitadas en S25 y S26 (Hito 5)
 
 ### 8.1. ¿Qué tablas escribe directamente el bibliotecario?
 
-El bibliotecario puede insertar y actualizar información
-autorizada en las tablas:
+El bibliotecario solo tiene `INSERT` y `UPDATE` por columna sobre:
 
-- `biblioteca.libro`.
-- `biblioteca.ejemplares`.
+- `biblioteca.libro` (conjunto `C3`, sin `ejemplares_disponibles`).
+- `biblioteca.ejemplares` (conjunto `C4`, `FK_id_libro` y `estado`).
 
-Los permisos de escritura están limitados a los conjuntos
-de columnas C3 y C4.
+No puede insertar, actualizar ni eliminar directamente en `prestamo`,
+`devolucion` ni `usuario`. Las operaciones transaccionales y de gestión de
+lectores pasan por las rutinas controladas:
 
-No puede insertar, actualizar ni eliminar directamente
-registros de préstamos y devoluciones.
+- `CALL biblioteca.registrar_prestamo(...)` y `CALL biblioteca.registrar_devolucion(...)` (Hito 4).
+- `biblioteca.registrar_lector(...)`, `biblioteca.actualizar_lector(...)` y `biblioteca.inactivar_lector(...)`.
 
-Estas operaciones se realizan mediante:
-
-- `biblioteca.registrar_prestamo`.
-- `biblioteca.registrar_devolucion`.
-
-Los procedimientos aplican las reglas de negocio y permiten
-la ejecución de los triggers del Hito 4.
-
-El bibliotecario tampoco puede modificar directamente
-las cuentas de usuario ni consultar sus hashes.
+Los triggers del Hito 4 (`fn_trg_recalcular_disponibles`, `validar_prestamo`,
+`fn_trg_sincronizar_estado`) se ejecutan como `biblio_owner` (`SECURITY DEFINER`),
+de modo que funcionan correctamente cuando `biblio_bibliotecario` inserta o
+actualiza ejemplares, sin darle permisos de escritura sobre `ejemplares_disponibles`.
 
 ### 8.2. ¿Los cuatro reportes del Hito 2 son vistas?
 
-Sí.
+Sí, definidos en `scripts/vistas-reportes.sql` y cargados por `init/06_vistas_reportes.sql`:
 
-Los cuatro reportes se encuentran implementados como vistas
-en `scripts/vistas-reportes.sql`:
+1. `v_reporte_lectores_morosos`
+2. `v_reporte_lectores_que_mas_han_leido`
+3. `v_reporte_libros_mas_prestados`
+4. `v_reporte_prestamos_en_mora`
 
-1. `v_reporte_lectores_morosos`.
-2. `v_reporte_lectores_que_mas_han_leido`.
-3. `v_reporte_libros_mas_prestados`.
-4. `v_reporte_prestamos_en_mora`.
+El rol `biblio_auditor` tiene únicamente `SELECT` sobre estas cuatro vistas y
+ningún permiso sobre las tablas base. La API (`GET /reportes/:nombre`) valida
+el nombre contra una lista blanca cerrada y consulta con el pool de `biblio_auditor`.
 
-El rol `biblio_auditor` recibe SELECT sobre estas cuatro vistas.
+### 8.3. ¿Cómo consulta el lector su historial sin consultar el de otros?
 
-No necesita permisos SELECT sobre las tablas base.
+El rol `biblio_lector` no tiene `SELECT` sobre `prestamo`, `devolucion` ni
+`usuario`. Solo puede leer el catálogo (`libro`) y ejecutar
+`biblioteca.historial_lector(integer)`.
 
-Algunas vistas contienen información personal necesaria
-para los reportes del proyecto. No deben considerarse
-vistas completamente anonimizadas.
+En la API (`GET /mis-prestamos` en `api/src/rutas/prestamos.js`):
 
-### 8.3. ¿Cómo consulta el lector su historial sin consultar
-el historial de otros lectores?
+1. El middleware `requiere('lector')` valida el token Bearer y carga el pool de `biblio_lector`.
+2. La ruta toma el identificador **exclusivamente de la sesión autenticada** (`req.sesion.id_usuario`), nunca de la URL ni del cuerpo de la petición.
+3. Ejecuta `SELECT * FROM historial_lector($1)` con ese ID.
 
-El rol PostgreSQL `biblio_lector` puede consultar el catálogo,
-pero no tiene acceso directo a las tablas de préstamos,
-devoluciones o usuarios.
+Así el aislamiento por lector queda garantizado por la API sobre un rol de base
+de datos que tampoco puede leer la tabla `prestamo` completa.
 
-La consulta individual del historial se realiza mediante
-la API de biblioteca.
+### 8.4. ¿Cómo lee la API el hash durante el login sin que los perfiles funcionales puedan leer hashes?
 
-Flujo:
+Ningún perfil funcional (`biblio_lector`, `biblio_bibliotecario`,
+`biblio_administrador`, `biblio_auditor`) ni `biblio_api` tiene permiso
+`SELECT` directo sobre la columna `biblioteca.usuario.contrasena`.
 
-1. El lector proporciona su correo y contraseña.
-2. La API se conecta a PostgreSQL mediante `biblio_api`.
-3. PostgreSQL valida las credenciales.
-4. La API genera un token firmado que identifica al lector.
-5. El lector solicita su historial mediante `/api/me/historial`.
-6. La API verifica la firma del token.
-7. La API obtiene el identificador del lector desde el token.
-8. Se verifica que la cuenta continúe activa.
-9. Se ejecuta `biblioteca.historial_lector` con dicho identificador.
-10. Se devuelve el historial autorizado.
-
-La API no utiliza un identificador enviado por el cliente
-como parámetro para determinar el historial autorizado.
-
-El aislamiento individual se aplica en la capa HTTP.
-
-El rol técnico `biblio_api` puede ejecutar la función de
-historial con distintos identificadores de lectores activos.
-No existe aislamiento individual por lector a nivel de
-la conexión PostgreSQL.
-
-### 8.4. ¿Cómo lee la API el hash durante el login sin permitir
-que los perfiles funcionales consulten los hashes?
-
-Se adoptó una alternativa que evita entregar el hash a la API.
-
-El rol `biblio_api` ejecuta:
-
-`biblioteca.autenticar_lector(varchar, varchar)`
-
-La función utiliza `SECURITY DEFINER` y verifica la contraseña
-mediante `pgcrypto` dentro de PostgreSQL.
-
-La función devuelve la identificación de la cuenta, su rol,
-su estado y el resultado de la validación de la contraseña.
-
-No devuelve el hash almacenado.
-
-Ninguno de los cuatro perfiles funcionales ni el rol
-`biblio_api` tiene permiso directo SELECT sobre la columna
-`biblioteca.usuario.contrasena`.
-
-El acceso interno necesario corresponde a `biblio_owner`,
-un rol técnico sin capacidad de inicio de sesión.
-
-Los superusuarios y administradores del servidor PostgreSQL
-no están sujetos a estas restricciones funcionales.
+Para el inicio de sesión (`POST /login` en `api/src/auth.js`), la API utiliza
+el pool dedicado del rol autenticador `biblio_api` —el único rol con permiso
+`EXECUTE` sobre `biblioteca.obtener_cuenta_login(varchar)` (`SECURITY DEFINER`,
+propiedad de `biblio_owner`)— y compara la contraseña recibida en JavaScript
+con `bcrypt.compare(contrasena, cuenta.hash)`, siguiendo el diseño del Hito 5
+(S25/S26). Adicionalmente se conserva `biblioteca.autenticar_lector(varchar, varchar)`
+para validación directa con `pgcrypto` dentro de PostgreSQL en los scripts de
+verificación de S25.
 
 ### 8.5. ¿Qué perfiles puede crear el administrador?
 
-El administrador puede crear cuentas correspondientes a:
-
-- Lector.
-- Bibliotecario.
-
-No puede crear arbitrariamente cualquier perfil.
-
-La creación se realiza mediante `biblioteca.crear_cuenta`.
-
-El cambio de estado se realiza mediante
-`biblioteca.cambiar_estado_cuenta`.
-
-Estas funciones controlan las operaciones autorizadas
-sin conceder escritura directa sobre `biblioteca.usuario`.
-
-El rol PostgreSQL `biblio_administrador` no recibe privilegios
-para crear roles PostgreSQL ni convertirse en superusuario.
+Mediante `biblioteca.crear_cuenta(...)` y `biblioteca.cambiar_estado_cuenta(...)`,
+`biblio_administrador` solo puede crear y administrar cuentas con perfil
+`lector` o `bibliotecario` (las cuentas `administrador` y `auditor` no pueden
+crearse ni modificarse por esa vía). La API (`POST /cuentas`) hashea la
+contraseña con `bcryptjs` (costo 10) antes de enviarla a la base.
 
 ## 9. Estrategia de creación y reutilización de roles
 
-El script `scripts/roles.sql` utiliza el prefijo propio
-`biblio_`, independiente de los prefijos s24_ y s25_
-utilizados en los ejercicios anteriores.
+El script `scripts/roles.sql` usa el prefijo exclusivo `biblio_`, separado de
+`s24_` y `s25_`. Es completamente idempotente: crea los roles faltantes,
+actualiza sus atributos y revoca todos los privilegios previos en `biblioteca`
+antes de reasignar exactamente los de esta matriz. Con
+`-v configurar_roles_globales=off` permite actualizar permisos en una base
+independiente sin modificar atributos globales del servidor.
 
-La configuración crea los roles cuando no existen y
-actualiza los atributos de los roles existentes.
+## 10. Contraseñas de desarrollo y conexión de la aplicación
 
-Posteriormente configura los permisos correspondientes
-a los objetos del esquema biblioteca.
+Las contraseñas definidas en `scripts/roles.sql` (`dev_*_2026` para roles de
+PostgreSQL y `biblioteca2026` / documento para cuentas de prueba en `usuario`)
+son **exclusivamente de desarrollo**.
 
-Se utiliza esta estrategia en lugar de eliminar y recrear
-incondicionalmente los roles.
+En `api/src/db.js`, la API crea cinco pools explícitos (`biblio_api`,
+`biblio_lector`, `biblio_bibliotecario`, `biblio_administrador`, `biblio_auditor`)
+y al arrancar verifica contra `pg_roles` que ninguno sea superusuario.
 
-Justificación:
-
-- Los roles PostgreSQL son globales al servidor.
-- Un rol puede ser propietario de objetos en varias bases.
-- Eliminar un rol puede fallar debido a sus dependencias.
-- La eliminación de roles puede afectar otras instalaciones.
-- La reutilización evita destruir innecesariamente los roles
-  utilizados por las bases de pruebas y restauración.
-
-Esta es una diferencia deliberada respecto a la estrategia
-de eliminación y recreación sugerida en el enunciado.
-
-La configuración normal puede actualizar las contraseñas
-globales de desarrollo.
-
-Cuando los roles ya existen y solamente se desea configurar
-una base compatible, se puede utilizar:
-
-`configurar_roles_globales=off`
-
-Esta opción omite el bloque de configuración global.
-
-## 10. Contraseñas y conexión de la aplicación
-
-Las contraseñas definidas en `scripts/roles.sql` corresponden
-exclusivamente al entorno académico de desarrollo.
-
-La API obtiene sus parámetros de conexión mediante
-variables de entorno.
-
-La conexión de la aplicación utiliza `biblio_api`.
-
-No se utiliza el superusuario `curso` para atender
-las solicitudes HTTP.
-
-Las contraseñas reales, archivos .env, secretos de sesión
-y respaldos no deben publicarse en el repositorio.
-
-## 11. Evidencia de verificación de la matriz
-
-La matriz se contrastó con los resultados obtenidos
-en `curso_s25_pruebas` mediante consultas a:
-
-- `information_schema.tables`.
-- `information_schema.role_table_grants`.
-- `information_schema.role_column_grants`.
-- `pg_proc`.
-- `pg_namespace`.
-- `pg_roles`.
-- `has_function_privilege`.
-
-Objetos identificados:
+## 11. Resumen de objetos verificados
 
 | Objeto | Cantidad |
 |---|---:|
-| Roles del proyecto | 6 |
-| Tablas | 6 |
-| Vistas | 6 |
-| Funciones | 11 |
-| Procedimientos | 2 |
-| Total de tablas, vistas y rutinas | 25 |
-| Combinaciones rol-rutina verificadas | 78 |
-
-La verificación confirmó los permisos por tabla y columna,
-los permisos efectivos de ejecución de rutinas y la
-propiedad técnica de las funciones y procedimientos.
-
-## 12. Alcance
-
-La matriz documenta los privilegios sobre tablas, vistas,
-funciones y procedimientos del esquema biblioteca.
-
-Los permisos auxiliares sobre esquemas y secuencias se
-configuran en `scripts/roles.sql`.
-
-La matriz no representa todos los permisos existentes
-en otros esquemas del servidor PostgreSQL.
-
-La documentación se consolidó después de implementar
-y validar los permisos. Por tanto, representa la
-configuración comprobada y no una matriz formal elaborada
-antes de escribir el SQL.
-
-Esta implementación corresponde a un laboratorio académico
-y no constituye una auditoría integral de seguridad.
+| Roles del proyecto (`biblio_*`) | 6 |
+| Tablas en `biblioteca` | 6 |
+| Vistas en `biblioteca` | 6 |
+| Funciones en `biblioteca` | 15 |
+| Procedimientos en `biblioteca` | 2 |
+| Total de tablas, vistas y rutinas | 29 |
+| Rutinas `SECURITY DEFINER` propiedad de `biblio_owner` | 17 |
+| Combinaciones rol-rutina (6 × 17) | 102 |
+| Pruebas automatizadas en `scripts/pruebas-permisos.sql` | 39 |

@@ -60,12 +60,19 @@ Content-Type: application/json
 
 {"isbn": "9780000000099", "titulo": "La vorágine", "autor": "José Eustasio Rivera", "anio_publicacion": 1924, "categoria": "Novela", "ejemplares": 2}
 
-### 11. Bibliotecario crea un libro con 2 ejemplares → 201 (repetir: 409)
+### 11. Bibliotecario crea un libro con 2 ejemplares → 201
 POST {{api}}/libros
 Authorization: Bearer {{bibliotecario.response.body.token}}
 Content-Type: application/json
 
 {"isbn": "9780000000099", "titulo": "La vorágine", "autor": "José Eustasio Rivera", "editorial": "Planeta", "anio_publicacion": 1924, "categoria": "Novela", "ejemplares": 2}
+
+### 11b. Libro con ISBN duplicado → 409
+POST {{api}}/libros
+Authorization: Bearer {{bibliotecario.response.body.token}}
+Content-Type: application/json
+
+{"isbn": "9780000000001", "titulo": "Duplicado", "autor": "Autor", "anio_publicacion": 1967, "categoria": "Novela"}
 
 ### 12. Año de publicación fuera de rango → 400 (CHECK)
 POST {{api}}/libros
@@ -89,13 +96,20 @@ Authorization: Bearer {{bibliotecario.response.body.token}}
 GET {{api}}/lectores
 Authorization: Bearer {{bibliotecario.response.body.token}}
 
-### 16. Crear lectora nueva → 201 (repetir correo o documento: 409)
+### 16. Crear lectora nueva → 201
 # @name nuevoLector
 POST {{api}}/lectores
 Authorization: Bearer {{bibliotecario.response.body.token}}
 Content-Type: application/json
 
 {"documento": "1000000099", "nombres": "Laura", "apellidos": "Ríos Castaño", "correo": "laura.rios@correo-ejemplo.edu.co", "telefono": "3001000099"}
+
+### 16b. Crear lector con correo duplicado → 409
+POST {{api}}/lectores
+Authorization: Bearer {{bibliotecario.response.body.token}}
+Content-Type: application/json
+
+{"documento": "1000000098", "nombres": "Otro", "apellidos": "Lector", "correo": "mariana.gomez@correo-ejemplo.edu.co", "telefono": "3001000098"}
 
 ### 17. Modificar lectora → 200
 PUT {{api}}/lectores/1000000099

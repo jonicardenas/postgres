@@ -18,7 +18,6 @@ app.use(express.json());
 app.use(express.static('public'));
 
 // Documentación OpenAPI y página interactiva Scalar
-// Se usa unpkg porque algunos DNS locales (p. ej. Movistar) no resuelven cdn.jsdelivr.net
 app.get('/openapi.json', (req, res) => res.json(especificacion));
 app.use('/docs', apiReference({
   url: '/openapi.json',

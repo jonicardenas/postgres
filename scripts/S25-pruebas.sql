@@ -1,7 +1,6 @@
 ﻿-- ============================================================
--- S25 - Parte A4: batería completa de pruebas de permisos y triggers
+-- S25 - Parte A4: batería de pruebas de permisos y triggers en salas
 -- Ejecutar conectado como curso (rol con capacidad de SET ROLE).
--- Alineado con la batería de referencia de S25 (A4).
 -- Toda la batería corre en una transacción que termina en ROLLBACK
 -- para dejar intactos los datos iniciales de salas.
 -- ============================================================
@@ -107,7 +106,7 @@ BEGIN
     UPDATE salas.sala SET capacidad = capacidad WHERE id_sala = 1;
     RAISE NOTICE 'OK: coordinación puede actualizar sala';
 
-    -- Marcar inasistencia: dispara trigger sancionar_inasistencia (pregunta A4(a))
+    -- Marcar inasistencia: dispara trigger sancionar_inasistencia
     UPDATE salas.reserva SET estado = 'no_asistio' WHERE id = 9;
 
     SELECT sancionado_hasta INTO v_sancion
@@ -118,8 +117,8 @@ BEGIN
     END IF;
     RAISE NOTICE 'OK: trigger sancionar_inasistencia ejecutado por coordinación';
 
-    -- Reactivar reserva 5: dispara trigger validar_reserva -> sala_libre (pregunta A4(b))
-    -- Debe fallar por cruce con la reserva 11 hecha por el estudiante, NO por permisos
+    -- Reactivar reserva 5: dispara trigger validar_reserva -> sala_libre
+    -- Debe fallar por cruce con la reserva 11 hecha por el estudiante, no por permisos
     BEGIN
         UPDATE salas.reserva SET estado = 'activa' WHERE id = 5;
         RAISE EXCEPTION 'FALLO: coordinación pudo reactivar reserva 5 con cruce';

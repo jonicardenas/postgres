@@ -22,6 +22,8 @@ SET TIME ZONE 'America/Bogota';
 CREATE OR REPLACE FUNCTION biblioteca.en_mora(p_id_usuario integer)
 RETURNS boolean
 LANGUAGE sql STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
 AS $$
     SELECT EXISTS (
         SELECT 1
@@ -49,6 +51,8 @@ $$;
 CREATE OR REPLACE FUNCTION biblioteca.validar_prestamo()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
 SET timezone = 'America/Bogota'
 AS $$
 DECLARE
@@ -113,18 +117,21 @@ EXECUTE FUNCTION biblioteca.validar_prestamo();
 
 -- 3. Función auxiliar y triggers AFTER para mantener libro.ejemplares_disponibles.
 -- Regla (S20 sección 5.1 y S21 sección 6.3):
--- ejemplares_disponibles = copias en ejemplares - préstamos sin devolución.
+-- ejemplares_disponibles = ejemplares disponibles - préstamos sin devolución.
 -- Recalculamos los libros afectados cuando cambian ejemplares, prestamo o devolucion.
 CREATE OR REPLACE FUNCTION biblioteca.fn_recalcular_disponibles(p_id_libro integer)
 RETURNS void
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
 AS $$
 BEGIN
     UPDATE biblioteca.libro l
     SET "ejemplares_disponibles" =
         (SELECT count(*)
          FROM biblioteca.ejemplares e
-         WHERE e."FK_id_libro" = p_id_libro)
+         WHERE e."FK_id_libro" = p_id_libro
+           AND e."estado" = 'disponible')
         -
         (SELECT count(*)
          FROM biblioteca.prestamo p
@@ -141,6 +148,8 @@ $$;
 CREATE OR REPLACE FUNCTION biblioteca.fn_trg_recalcular_disponibles()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
 AS $$
 DECLARE
     v_libro_anterior integer;
@@ -189,7 +198,7 @@ $$;
 DROP TRIGGER IF EXISTS trg_01_disponibles_ejemplares ON biblioteca.ejemplares;
 
 CREATE TRIGGER trg_01_disponibles_ejemplares
-AFTER INSERT OR UPDATE OF "FK_id_libro" OR DELETE
+AFTER INSERT OR UPDATE OF "FK_id_libro", "estado" OR DELETE
 ON biblioteca.ejemplares
 FOR EACH ROW
 EXECUTE FUNCTION biblioteca.fn_trg_recalcular_disponibles();
@@ -222,6 +231,8 @@ EXECUTE FUNCTION biblioteca.fn_trg_recalcular_disponibles();
 CREATE OR REPLACE FUNCTION biblioteca.fn_actualizar_estado_prestamo(p_id_prestamo integer)
 RETURNS void
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
 SET timezone = 'America/Bogota'
 AS $$
 BEGIN
@@ -253,6 +264,8 @@ $$;
 CREATE OR REPLACE FUNCTION biblioteca.fn_trg_sincronizar_estado()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
 SET timezone = 'America/Bogota'
 AS $$
 BEGIN
@@ -310,6 +323,8 @@ CREATE OR REPLACE PROCEDURE biblioteca.registrar_prestamo(
     p_fecha_vencimiento date DEFAULT CURRENT_DATE + 14
 )
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
 SET timezone = 'America/Bogota'
 AS $$
 DECLARE
@@ -341,7 +356,8 @@ BEGIN
     SELECT l."ejemplares_disponibles"
     INTO v_disponibles
     FROM biblioteca.libro l
-    WHERE l."PK_id_libro" = p_id_libro;
+    WHERE l."PK_id_libro" = p_id_libro
+    FOR UPDATE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'No existe el libro con ID %', p_id_libro;
@@ -391,6 +407,8 @@ CREATE OR REPLACE PROCEDURE biblioteca.registrar_devolucion(
     p_estado_devolucion varchar DEFAULT NULL
 )
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, biblioteca, pg_temp
 SET timezone = 'America/Bogota'
 AS $$
 DECLARE
@@ -402,7 +420,8 @@ BEGIN
     SELECT p."FK_id_libro", p."fecha_vencimiento"
     INTO v_id_libro, v_vencimiento
     FROM biblioteca.prestamo p
-    WHERE p."PK_id_prestamo" = p_id_prestamo;
+    WHERE p."PK_id_prestamo" = p_id_prestamo
+    FOR UPDATE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'No existe el préstamo %', p_id_prestamo;

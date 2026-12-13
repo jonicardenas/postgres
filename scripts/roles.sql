@@ -21,6 +21,8 @@
 
 \set ON_ERROR_STOP on
 
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 -- Por defecto se conserva el comportamiento de una instalacion nueva.
 -- Usar -v configurar_roles_globales=off para actualizar solo la base.
 \if :{?configurar_roles_globales}
@@ -619,8 +621,8 @@ REVOKE ALL ON FUNCTION biblioteca.inactivar_lector(varchar)
 
 
 -- 9. LECTOR: consulta únicamente las columnas públicas del catálogo y su historial.
--- Matriz, seccion 4, fila biblio_lector: SELECT(C1) sobre libro.
--- Matriz: lector -> libro: SELECT de columnas no sensibles.
+-- Matriz, secciones 4 y 6, fila biblio_lector: SELECT(C1) sobre libro y EXECUTE F9.
+-- Matriz: lector -> libro: SELECT de columnas no sensibles; historial_lector: EXECUTE.
 GRANT SELECT (
     "PK_id_libro", "titulo", "autor", "editorial",
     "ejemplares_disponibles", "anio_publicacion", "categoria", "isbn"
@@ -631,7 +633,7 @@ GRANT EXECUTE ON FUNCTION biblioteca.historial_lector(integer)
 
 
 -- 10. BIBLIOTECARIO: consulta de operación.
--- Matriz, secciones 4 y 7, fila biblio_bibliotecario: consultas, escritura C3/C4 y EXECUTE P1/P2.
+-- Matriz, secciones 4, 6 y 7, fila biblio_bibliotecario: consultas, escritura C3/C4, EXECUTE F4/F13/F14/F15 y P1/P2.
 -- Matriz: bibliotecario -> usuario: SELECT de datos no sensibles.
 GRANT SELECT (
     "PK_id_usuario", "FK_id_rol", "correo", "estado",
@@ -729,7 +731,7 @@ TO biblio_auditor;
 
 
 -- 13. API: catálogo y funciones controladas.
--- Matriz, secciones 4 y 6, fila biblio_api: SELECT(C1) y EXECUTE F1, F9 y F10.
+-- Matriz, secciones 4 y 6, fila biblio_api: SELECT(C1) y EXECUTE F1, F9, F10 y F12.
 -- No tiene SELECT directo sobre usuario, prestamo ni devolucion.
 GRANT SELECT (
     "PK_id_libro", "titulo", "autor", "editorial",

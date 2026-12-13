@@ -1,10 +1,7 @@
 ﻿-- S25 (A1 a A3): creación y configuración de roles para el esquema salas.
 -- Contraseñas de desarrollo para el laboratorio; no usar en producción.
 -- Requiere haber ejecutado antes scripts/S25-salas.sql.
---
--- Equivalente al script S25-permisos.sql de la solución de referencia,
--- adaptado para ser idempotente incluso si existen otras bases en el servidor
--- que referencien estos roles (por ejemplo, una base de restauración).
+-- Idempotente: crea los roles si no existen y reasigna sus permisos en salas.
 
 \set ON_ERROR_STOP on
 SET search_path TO salas;

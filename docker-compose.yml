@@ -71,7 +71,7 @@ services:
     restart: unless-stopped
     working_dir: /usr/src/app
     environment:
-      PORT: ${NODE_PORT:-3000}
+      PORT: 3000
       PGHOST: postgres
       PGPORT: 5432
       PGDATABASE: ${POSTGRES_DB:-curso}

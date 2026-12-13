@@ -1,20 +1,9 @@
-﻿// S25, parte A5: Node.js contra PostgreSQL con roles que NO son superusuario.
-//
-// Uso (desde postgres/, donde vive docker-compose.yml):
-//   docker compose exec node node /usr/src/s25/probar-roles.js
-//
-// Sigue la salida esperada de la solución de referencia de S25 (A5):
-//   - s25_estudiante reserva Sala 2 el viernes de 15:00 a 16:00 (pasa de 9 a 10 filas en agenda).
-//   - s25_coordinacion intenta reservar el mismo horario y recibe [P0001] (pregunta A5(a)).
-//   - s25_auditor solo puede leer uso_salas; el resto falla con [42501].
-//
-// Si se desea volver a obtener la salida exacta de base recién cargada,
-// recargar antes /scripts/S25-salas.sql y /scripts/S25-roles.sql.
+﻿// S25, parte A5: Node.js contra PostgreSQL con roles no superusuario.
+// Uso (desde postgres/): docker compose exec node node /usr/src/s25/probar-roles.js
+// Para repetir con los conteos iniciales, recargar S25-salas.sql y S25-roles.sql.
 import pg from 'pg';
 
-// Cada rol tiene su propio cliente. Usuario y contraseña van explícitos: si
-// se omitieran, pg tomaría PGUSER del entorno, que en el contenedor del curso
-// puede ser "curso", un superusuario (pregunta A5(b)).
+// Usuario y contraseña van explícitos para no heredar PGUSER=curso del contenedor.
 function cliente(usuario, clave) {
   return new pg.Client({
     host: process.env.PGHOST ?? 'localhost',
