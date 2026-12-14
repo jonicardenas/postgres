@@ -1,0 +1,84 @@
+:root {
+  /* Identidad propia: Tinta carbón + Terracota editorial + Azul prusia + Papel hueso */
+  --bg: #f6f3ed;
+  --surface: #ffffff;
+  --surface-warm: #f0ebe1;
+  --surface-subtle: #faf8f4;
+  --surface-hover: #f3eee5;
+
+  --masthead-bg: #1e1b18;
+  --masthead-border: rgba(255, 255, 255, 0.1);
+  --masthead-text: #f5f0e8;
+  --masthead-muted: #b4aa9d;
+
+  --border: #e3dcd0;
+  --border-strong: #ccc2b2;
+
+  --brand: #b44326;
+  --brand-hover: #93341c;
+  --brand-soft: #fdf2ee;
+  --brand-border: #efc8bc;
+
+  --prussian: #1f3a52;
+  --prussian-soft: #edf3f8;
+  --prussian-border: #bed0df;
+
+  --ink: #1e1b18;
+  --text: #221f1c;
+  --text-secondary: #4e4740;
+  --muted: #766d63;
+
+  --ok: #216149;
+  --ok-bg: #edf7f2;
+  --ok-border: #b8dccb;
+
+  --warn: #a05c0c;
+  --warn-bg: #fef6e6;
+  --warn-border: #f0d399;
+
+  --danger: #a8202c;
+  --danger-hover: #861822;
+  --danger-bg: #fdf0f1;
+  --danger-border: #eebfc4;
+
+  --font-sans: 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow-xs: 0 1px 2px rgba(30, 27, 24, 0.05);
+  --shadow-sm: 0 2px 8px rgba(30, 27, 24, 0.05);
+  --shadow-md: 0 12px 30px rgba(30, 27, 24, 0.09);
+  --shadow-drawer: -12px 0 40px rgba(30, 27, 24, 0.18);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}

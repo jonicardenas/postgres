@@ -3,11 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>API de la biblioteca</title>
+  <title>Biblioteca · Portal Editorial y Circulación</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles/tokens.css">
+  <link rel="stylesheet" href="/styles/layout.css">
+  <link rel="stylesheet" href="/styles/components.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.3.1",
+        "react-dom/client": "https://esm.sh/react-dom@18.3.1/client",
+        "htm": "https://esm.sh/htm@3.1.1"
+      }
+    }
+  </script>
 </head>
 <body>
-  <h1>API de la biblioteca (Proyecto · Hito 5)</h1>
-  <p>La API está corriendo. La documentación interactiva está en <a href="/docs">/docs</a>.</p>
-  <p>Esta carpeta (<code>public/</code>) sirve la GUI desde el mismo origen que la API (sin CORS).</p>
+  <div id="root"></div>
+  <script type="module" src="/src/main.js"></script>
 </body>
 </html>

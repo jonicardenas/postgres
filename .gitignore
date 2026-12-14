@@ -19,3 +19,10 @@ S19/S19-esquemas.sql
 
 # Dependencias de Node.js (viven en volumen Docker o se instalan con npm install)
 node_modules/
+
+# Logs y archivos temporales del sistema operativo
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+

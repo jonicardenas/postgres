@@ -1,0 +1,514 @@
+/* Arquitectura de doble cabecera editorial (sin sidebar lateral) */
+.portal-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Nivel 1: Masthead superior oscuro (identidad + sesión) */
+.masthead {
+  background: var(--masthead-bg);
+  color: var(--masthead-text);
+  border-bottom: 3px solid var(--brand);
+}
+
+.masthead-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0.72rem 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.masthead-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.masthead-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.masthead-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+}
+
+.masthead-edition {
+  margin: 0.1rem 0 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--masthead-muted);
+}
+
+.masthead-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 0.84rem;
+}
+
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--masthead-border);
+}
+
+.account-role {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #f3b59f;
+}
+
+.account-email {
+  color: var(--masthead-text);
+  font-weight: 500;
+}
+
+.masthead-link {
+  color: var(--masthead-muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.25rem 0.4rem;
+}
+
+.masthead-link:hover {
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.masthead-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.34rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #ffffff;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.masthead-logout:hover:not(:disabled) {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+
+/* Nivel 2: Franja horizontal de departamentos */
+.dept-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.dept-bar-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.dept-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dept-nav .dept-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+  padding: 0.82rem 0.95rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.dept-nav .dept-tab:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
+  border-bottom-color: var(--border-strong);
+}
+
+.dept-nav .dept-tab.activo,
+.dept-nav .dept-tab.activo:hover:not(:disabled) {
+  background: transparent;
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+
+.dept-context {
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Cuerpo principal */
+.portal-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 2.75rem;
+}
+
+/* Bandas de encabezado editorial por módulo */
+.page-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1.15rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.page-band-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+}
+
+.page-band-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+}
+
+.meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.18rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.meta-pill.ok {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok);
+}
+
+.meta-pill.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+
+.meta-pill.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.meta-pill.prussian {
+  background: var(--prussian-soft);
+  border-color: var(--prussian-border);
+  color: var(--prussian);
+}
+
+/* Layouts específicos por módulo */
+/* 1. Catálogo: banda de búsqueda destacada + estantería */
+.catalog-hero {
+  background: var(--surface-warm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem 1.35rem;
+  margin-bottom: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.catalog-search-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  flex: 1 1 380px;
+}
+
+.shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 0.95rem;
+}
+
+/* 2. Lectores: Maestro-Detalle (Directorio + Inspector lateral con scroll interno) */
+.master-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) 410px;
+  gap: 1.15rem;
+  align-items: start;
+}
+
+.inspector-sticky {
+  position: sticky;
+  top: 4rem;
+  max-height: calc(100vh - 5rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.inspector-sticky > .sheet-header {
+  flex-shrink: 0;
+}
+
+.inspector-sticky > .sheet-body {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.inspector-panel {
+  position: sticky;
+  top: 4rem;
+  max-height: calc(100vh - 5rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.inspector-profile {
+  padding: 0.9rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.inspector-history-bar {
+  padding: 0.65rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.inspector-history-scroll {
+  padding: 0.85rem 1.1rem 1rem;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 180px;
+  overscroll-behavior: contain;
+}
+
+/* 3. Préstamos: Mostrador de circulación (Formulario fijo a la izquierda + libro a la derecha) */
+.counter-grid {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  gap: 1.2rem;
+  align-items: start;
+}
+
+/* 4. Reportes: Dossier de auditoría (Índice izquierdo + Hoja de reporte derecha) */
+.dossier-grid {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 1.2rem;
+  align-items: start;
+}
+
+/* 5. Login: Portal editorial centrado (NO split 50/50) */
+.login-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(180, 67, 38, 0.08), transparent 44%),
+    var(--bg);
+}
+
+.login-main {
+  flex: 1;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem 3rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.25rem;
+}
+
+.login-intro {
+  text-align: center;
+  max-width: 560px;
+}
+
+.login-kicker {
+  display: inline-block;
+  font-size: 0.73rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--brand);
+  margin-bottom: 0.5rem;
+}
+
+.login-intro h1 {
+  margin: 0 0 0.55rem;
+  font-family: var(--font-serif);
+  font-size: 2.1rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.login-intro p {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+}
+
+.login-portal-card {
+  width: 100%;
+  max-width: 430px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--brand);
+  border-radius: var(--radius);
+  padding: 2rem;
+  box-shadow: var(--shadow-md);
+}
+
+.login-portal-card h2 {
+  margin: 0 0 0.25rem;
+  font-family: var(--font-serif);
+  font-size: 1.32rem;
+  color: var(--ink);
+}
+
+.login-portal-sub {
+  margin: 0 0 1.3rem;
+  font-size: 0.87rem;
+  color: var(--muted);
+}
+
+.login-roles-strip {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.login-role-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.8rem 0.9rem;
+}
+
+.login-role-box strong {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: 0.86rem;
+  color: var(--ink);
+  margin-bottom: 0.2rem;
+}
+
+.login-role-box span {
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+@media (max-width: 1024px) {
+  .master-detail,
+  .counter-grid,
+  .dossier-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .inspector-sticky,
+  .inspector-panel {
+    position: static;
+    max-height: none;
+  }
+
+  .inspector-history-scroll {
+    max-height: 460px;
+  }
+
+  .login-roles-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .portal-main,
+  .masthead-inner,
+  .dept-bar-inner {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .login-roles-strip {
+    grid-template-columns: 1fr;
+  }
+}
