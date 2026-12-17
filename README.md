@@ -6,9 +6,92 @@ Andres Mauricio Lopez Garcia 2418048
 Joan Nicolás Cárdenas Bastidas 2540684
 Jonathan David Borrero Viveros  2520360
 
+**Presentación final:** [`presentacion_final.pptx`](presentacion_final.pptx) (en la raíz del repositorio).
+
+## Inicio rápido: correr el proyecto
+
+### Requisitos
+
+- Docker Desktop abierto (incluye `docker compose`).
+- Git, para clonar el repositorio.
+- Los puertos `5432` (PostgreSQL), `3000` (API y GUI) y `5050` (pgAdmin) libres.
+
+### 1. Clonar y levantar la base de datos
+
+```bash
+git clone https://github.com/jonicardenas/postgres.git
+cd postgres
+cp .env.example .env            # opcional: sin .env se usan los valores por defecto (usuario/clave/base: curso)
+docker compose up -d postgres
+docker compose ps               # esperar a que postgres aparezca como "healthy"
+```
+
+### 2. Datos semilla (se importan solos)
+
+La primera vez que se levanta `postgres` con la carpeta `data/` vacía, Docker ejecuta en orden todos los scripts de `init/`, así que **no hay que importar nada a mano**:
+
+| Orden | Script | Qué carga |
+|---|---|---|
+| 1 | `init/01_esquema.sql` | Esquema `biblioteca` (6 tablas normalizadas) y vistas de verificación |
+| 2 | `init/02_carga_libros.sql` | Libros y ejemplares desde `scripts/datos/` (CSV semilla) |
+| 3 | `init/03_carga_lectores.sql` | Lectores desde CSV, con contraseñas en bcrypt |
+| 4 | `init/04_datos_prueba.sql` | Préstamos y devoluciones históricos (incluye lectores en mora) |
+| 5 | `init/05_programacion.sql` | Funciones, procedimientos y triggers (Hito 4) |
+| 6 | `init/06_vistas_reportes.sql` | Vistas de los 4 reportes |
+| 7 | `init/07_roles.sql` | Roles `biblio_*`, permisos y cuentas de prueba (Hito 5) |
+
+Para comprobar que la carga quedó bien:
+
+```bash
+docker compose logs postgres    # si algún script falla, el error aparece aquí
+docker compose exec postgres psql -U curso -d curso -c "SELECT count(*) AS libros FROM biblioteca.libro;"
+```
+
+Para **reiniciar la base desde cero** (por ejemplo, después de cambiar algo en `init/`) hay que borrar los datos y volver a levantar; los scripts de `init/` se vuelven a ejecutar:
+
+```bash
+docker compose down
+rm -rf data/pgdata              # PowerShell: Remove-Item -Recurse -Force data\pgdata
+docker compose up -d postgres
+```
+
+Si la base ya existía y solo se quieren recargar los roles y las cuentas de prueba:
+
+```bash
+docker compose exec postgres psql -U curso -d curso -f /scripts/roles.sql
+```
+
+### 3. Levantar la API y la interfaz web
+
+```bash
+docker compose up -d node       # instala dependencias (npm install) y arranca la API
+docker compose logs -f node     # esperar el mensaje "API en http://localhost:3000" (Ctrl+C para salir del log)
+```
+
+- **Interfaz web (GUI):** http://localhost:3000/
+- **Documentación de la API (OpenAPI / Scalar):** http://localhost:3000/docs
+- **pgAdmin (opcional):** `docker compose up -d pgadmin` y abrir http://localhost:5050 (contraseña del servidor: `curso`)
+
+### 4. Perfiles para entrar y probar
+
+| Perfil | Correo | Contraseña | Qué puedes probar |
+| --- | --- | --- | --- |
+| Bibliotecario | bibliotecario@biblioteca.edu.co | biblioteca2026 | Catálogo (Estantería/Tabla, CRUD y baja), Lectores (Maestro-Detalle, CRUD y baja) y Mostrador de Préstamos/Devoluciones |
+| Lector (activo) | valentina.lopez@correo-ejemplo.edu.co | 1000000003 | Catálogo (consulta y ficha) y Mi bitácora de préstamos |
+| Lector (en mora) | mariana.gomez@correo-ejemplo.edu.co | 1000000001 | Igual que lector, con préstamos vencidos/en mora visibles en su historial |
+| Auditor | auditor@biblioteca.edu.co | biblioteca2026 | Dossier con los 4 reportes (top-libros, lectores-que-mas-leen, morosos, avisos-mora) |
+| Administrador | admin@biblioteca.edu.co | biblioteca2026 | Directorio de cuentas, creación de cuentas de bibliotecario/lector y cambio de estado (activo, inactivo, suspendido) |
+
+### 5. Apagar
+
+```bash
+docker compose down             # detiene los contenedores; los datos se conservan en data/
+```
+
 ## Qué hay en el repositorio
 
 ```
+presentacion_final.pptx         presentación final del proyecto
 docker-compose.yml              PostgreSQL 16, pgAdmin y Node.js 26
 .env.example                    variables de entorno (se puede copiar a .env, pero no es obligatorio)
 init/01_esquema.sql             esquema `biblioteca` normalizado (3FN / FNBC) y vistas de verificación
@@ -47,7 +130,7 @@ Hay que tener Docker Desktop abierto y correr los comandos desde la raíz del re
 
 ```bash
 cp .env.example .env            # opcional
-docker compose up -d postgres   # primera vez: crea la base y ejecuta init/01_esquema.sql
+docker compose up -d postgres   # primera vez: crea la base y ejecuta init/01 a init/07 en orden
 docker compose ps               # esperar a que postgres esté "healthy"
 docker compose logs postgres    # si el esquema tuviera un error, se ve aquí
 docker compose exec postgres psql -U curso -d curso -c '\dt biblioteca.*'
